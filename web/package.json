@@ -22,6 +22,7 @@
 		"@tanstack/react-form": "^1.33.5",
 		"@tanstack/react-query": "^5.104.3",
 		"@tanstack/react-router": "^1.170.45",
+		"@tanstack/react-virtual": "^3.14.28",
 		"@vishnu/api-contract": "workspace:*",
 		"@vishnu/ui-component": "workspace:*",
 		"react": "^19.3.1",

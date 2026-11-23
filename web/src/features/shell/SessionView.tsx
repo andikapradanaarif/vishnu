@@ -34,7 +34,7 @@ export function SessionView({ wid, sessionId }: SessionViewProps) {
 
 	return (
 		<>
-			<ChatPane wid={wid} sid={sessionId} />
+			<ChatPane key={`${wid}:${sessionId}`} wid={wid} sid={sessionId} />
 			<Composer wid={wid} sid={sessionId} busy={!!busy[sessionId]} />
 		</>
 	);

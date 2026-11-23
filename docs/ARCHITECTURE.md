@@ -191,6 +191,9 @@ Three layers, deliberately separate:
 1. **TanStack Query** — server state (sessions, messages, agent, config,
    pending permissions). SSE dispatch writes into the cache via
    `setQueryData` for messages/sessions and invalidates the rest.
+   Message snapshots for the active room are coalesced in 50ms batches.
+   Leaving the room cancels in-flight history requests and releases its
+   transcript cache.
 2. **`pendingStore`** (`services/pendingStore.ts`, `useSyncExternalStore`)
    — ephemeral event state that isn't a query: pending permission/question
    cards, optimistic `busy` flags per session, SSE conn state.
@@ -198,6 +201,12 @@ Three layers, deliberately separate:
    (`/p/{pid}/v1/workspaces/{id}/events?client_id=…`), fanning events to
    both layers; `EventSource` auto-reconnects, `onopen` invalidates
    messages/sessions/pending queries for catch-up.
+
+The transcript loads the full history from Crush and uses TanStack Virtual
+to render only messages near the viewport. The view opens at the latest
+message and follows streamed output while the reader is at the end.
+Unchanged messages skip re-rendering, and collapsed tool inputs and
+subagent reports render their bodies on demand.
 
 Busy-flag correctness: `reconcileBusy` folds server `is_busy` (sessions
 list) over the optimistic map every refresh — a `run_complete` missed

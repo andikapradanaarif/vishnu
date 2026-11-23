@@ -143,8 +143,9 @@ export function useSessions(wid: string | undefined) {
 export function useMessages(wid: string | undefined, sid: string | undefined) {
 	return useQuery({
 		queryKey: queryKeys.messages(wid ?? "", sid ?? ""),
-		queryFn: () => sessionsClient.messages(wid!, sid!),
+		queryFn: ({ signal }) => sessionsClient.messages(wid!, sid!, signal),
 		enabled: !!wid && !!sid,
+		gcTime: 0,
 	});
 }
 

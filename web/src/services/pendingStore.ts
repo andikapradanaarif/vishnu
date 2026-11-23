@@ -85,6 +85,7 @@ export const pendingStore = {
 		set({ questions: state.questions.filter((q) => q.id !== batchId) });
 	},
 	setBusy(sessionId: string, busy: boolean) {
+		if (state.busy[sessionId] === busy) return;
 		set({ busy: { ...state.busy, [sessionId]: busy } });
 	},
 	/**

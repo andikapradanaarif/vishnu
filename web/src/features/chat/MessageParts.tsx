@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from "react";
 import type {
 	ContentPart,
 	Message,
@@ -34,6 +35,30 @@ function formatElapsed(ms: number): string {
 	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
 	const m = Math.floor(ms / 60_000);
 	return `${m}m ${Math.round((ms - m * 60_000) / 1000)}s`;
+}
+
+function MessageDetails({
+	label,
+	summaryClassName,
+	initiallyOpen,
+	children,
+}: {
+	label: string;
+	summaryClassName: string;
+	initiallyOpen?: boolean;
+	children: () => ReactNode;
+}) {
+	const [expanded, setExpanded] = useState(!!initiallyOpen);
+	return (
+		<details
+			className="mt-1"
+			open={initiallyOpen}
+			onToggle={(event) => setExpanded(event.currentTarget.open)}
+		>
+			<summary className={summaryClassName}>{label}</summary>
+			{expanded && children()}
+		</details>
+	);
 }
 
 /** Renders one content part of a message in reading order. */
@@ -92,14 +117,16 @@ export function MessagePart({
 						</div>
 					)}
 					{!plan && call.input && (
-						<details className="mt-1">
-							<summary className="cursor-pointer font-display text-sm text-ghost select-none">
-								input
-							</summary>
-							<pre className="mt-1 overflow-x-auto font-mono text-[13px] whitespace-pre-wrap break-all text-on-surface-muted">
-								{clamp(prettyJson(call.input), 4000)}
-							</pre>
-						</details>
+						<MessageDetails
+							label="input"
+							summaryClassName="cursor-pointer font-display text-sm text-ghost select-none"
+						>
+							{() => (
+								<pre className="mt-1 overflow-x-auto font-mono text-[13px] whitespace-pre-wrap break-all text-on-surface-muted">
+									{clamp(prettyJson(call.input), 4000)}
+								</pre>
+							)}
+						</MessageDetails>
 					)}
 				</div>
 			);
@@ -142,14 +169,17 @@ export function MessagePart({
 						)}
 					</div>
 					{report.output.trim() && (
-						<details className="mt-1" open={report.failed}>
-							<summary className="cursor-pointer font-display text-sm text-ghost select-none">
-								report
-							</summary>
-							<div className="mt-1 text-[13px]">
-								<Markdown>{report.output}</Markdown>
-							</div>
-						</details>
+						<MessageDetails
+							label="report"
+							summaryClassName="cursor-pointer font-display text-sm text-ghost select-none"
+							initiallyOpen={report.failed}
+						>
+							{() => (
+								<div className="mt-1 text-[13px]">
+									<Markdown>{report.output}</Markdown>
+								</div>
+							)}
+						</MessageDetails>
 					)}
 				</div>
 			);

@@ -43,9 +43,10 @@ export class SessionsClient {
 	}
 
 	/** GET `/workspaces/{id}/sessions/{session_id}/messages` — full history. */
-	messages(workspaceId: string, sessionId: string): Promise<Message[]> {
+	messages(workspaceId: string, sessionId: string, signal?: AbortSignal): Promise<Message[]> {
 		return this.api.get<Message[]>(
 			buildPath(v1WorkspaceSessionMessages, { id: workspaceId, session_id: sessionId }),
+			signal,
 		);
 	}
 

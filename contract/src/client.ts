@@ -162,8 +162,8 @@ export class ApiClient {
 		return JSON.parse(text) as T;
 	}
 
-	get<T>(path: string | ResolvedPath): Promise<T> {
-		return this.request<T>(path);
+	get<T>(path: string | ResolvedPath, signal?: AbortSignal): Promise<T> {
+		return this.request<T>(path, { signal });
 	}
 
 	post<T>(path: string | ResolvedPath, body?: unknown): Promise<T> {

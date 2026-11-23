@@ -44,6 +44,23 @@ export function useCrushEvents(workspaceId: string | undefined, sessionId?: stri
 	useEffect(() => {
 		if (!workspaceId) return;
 
+		const messageKey = queryKeys.messages(workspaceId, sessionId ?? "");
+		// Message events carry complete snapshots. Keep only the newest
+		// snapshot per id until the next cache write.
+		const snapshots = new Map<string, Message>();
+		let flushTimer: ReturnType<typeof setTimeout> | undefined;
+		const flushMessages = () => {
+			clearTimeout(flushTimer);
+			flushTimer = undefined;
+			if (!snapshots.size) return;
+			queryClient.setQueryData<Message[]>(messageKey, (old) => {
+				const messages = new Map(old?.map((message) => [message.id, message]));
+				for (const [id, message] of snapshots) messages.set(id, message);
+				return [...messages.values()].sort((a, b) => a.created_at - b.created_at);
+			});
+			snapshots.clear();
+		};
+
 		const es = new EventSource(eventsClient.url(workspaceId));
 		es.onopen = () => {
 			pendingStore.setConn("open");
@@ -66,6 +83,7 @@ export function useCrushEvents(workspaceId: string | undefined, sessionId?: stri
 		// EventSource retries on its own; show that as reconnecting
 		// instead of a permanent disconnect.
 		es.onerror = () => {
+			flushMessages();
 			pendingStore.setConn("connecting");
 			// A workspace dies with its crush child and is re-created under
 			// a fresh id — the loader-cached wid then 404s forever. Re-run
@@ -93,11 +111,30 @@ export function useCrushEvents(workspaceId: string | undefined, sessionId?: stri
 				(inner.type === "created" || inner.type === "updated" || inner.type === "deleted")
 					? inner.payload
 					: envelope.payload;
+			if (envelope.type === "message") {
+				const message = wrapped as Message;
+				if (!message?.session_id) return;
+				if (inner?.type !== "deleted") pendingStore.setBusy(message.session_id, true);
+				// Other sessions load their history when opened.
+				if (message.session_id !== sessionId) return;
+				if (inner?.type === "deleted") {
+					snapshots.delete(message.id);
+					queryClient.setQueryData<Message[]>(messageKey, (old) =>
+						old?.filter((entry) => entry.id !== message.id),
+					);
+				} else {
+					snapshots.set(message.id, message);
+					flushTimer ??= setTimeout(flushMessages, 50);
+				}
+				return;
+			}
+			if (envelope.type === "run_complete") flushMessages();
 			dispatch(workspaceId, envelope.type, wrapped, inner?.type, queryClient);
 		};
 
 		return () => {
 			es.close();
+			clearTimeout(flushTimer);
 			pendingStore.setConn("closed");
 		};
 	}, [workspaceId, sessionId, queryClient]);
@@ -111,17 +148,6 @@ function dispatch(
 	queryClient: QueryClient,
 ) {
 	switch (type) {
-		case "message": {
-			const msg = payload as Message;
-			if (!msg?.session_id) break;
-			queryClient.setQueryData<Message[]>(queryKeys.messages(workspaceId, msg.session_id), (old) =>
-				innerType === "deleted"
-					? (old ?? []).filter((m) => m.id !== msg.id)
-					: mergeMessage(old ?? [], msg),
-			);
-			if (innerType !== "deleted") pendingStore.setBusy(msg.session_id, true);
-			break;
-		}
 		case "session": {
 			const s = payload as Session;
 			if (!s?.id) break;
@@ -192,11 +218,4 @@ function dispatch(
 		default:
 			break;
 	}
-}
-
-/** Replace-or-append a message snapshot by id, ordered by created_at. */
-function mergeMessage(list: Message[], msg: Message): Message[] {
-	const i = list.findIndex((m) => m.id === msg.id);
-	const next = i === -1 ? [...list, msg] : list.map((m) => (m.id === msg.id ? msg : m));
-	return next.sort((a, b) => a.created_at - b.created_at);
 }
