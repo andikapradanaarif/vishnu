@@ -72,10 +72,15 @@ export class AgentClient {
 	 * POST `/workspaces/{id}/agent/sessions/{session_id}/shell` — run a
 	 * shell command in the workspace and get `{output, exit_code}` back.
 	 */
-	runShell(workspaceId: string, sessionId: string, command: string): Promise<ShellCommandResponse> {
+	runShell(
+		workspaceId: string,
+		sessionId: string,
+		command: string,
+		isFirstMessage = false,
+	): Promise<ShellCommandResponse> {
 		return this.api.post<ShellCommandResponse>(
 			buildPath(v1WorkspaceAgentSessionShell, { id: workspaceId, session_id: sessionId }),
-			{ session_id: sessionId, command },
+			{ session_id: sessionId, command, is_first_message: isFirstMessage },
 		);
 	}
 

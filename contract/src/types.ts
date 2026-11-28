@@ -14,8 +14,13 @@ export interface Workspace {
 	version?: string;
 	client_id?: string;
 	config?: unknown;
+	/** True when the client should show first-run onboarding (v0.104+). */
+	should_onboard?: boolean;
+	/** Creation-request only — server responses omit it so secrets do not leak (v0.104+). */
 	env?: string[];
 	channels?: string[];
+	/** Prompt path overrides keyed by prompt name (creation/response metadata, v0.104+). */
+	prompts?: Record<string, string>;
 	skills?: SkillState[];
 }
 
@@ -37,6 +42,9 @@ export interface CreateWorkspaceRequest {
 	permission_mode?: WorkspacePermissionMode;
 	debug?: boolean;
 	data_dir?: string;
+	env?: string[];
+	channels?: string[];
+	prompts?: Record<string, string>;
 }
 
 /** Error envelope returned by the API and crush on non-2xx responses. */
@@ -58,9 +66,14 @@ export interface VersionInfo {
 }
 
 export interface Todo {
+	id?: string;
+	key?: string;
 	content: string;
 	status: string;
 	active_form: string;
+	depends_on?: string[];
+	evidence_checks?: string[];
+	evidence_paths?: string[];
 }
 
 export interface Session {
@@ -70,6 +83,8 @@ export interface Session {
 	message_count: number;
 	prompt_tokens: number;
 	completion_tokens: number;
+	/** Token totals are estimated rather than provider-reported (v0.104+). */
+	estimated_usage?: boolean;
 	summary_message_id: string;
 	cost: number;
 	todos?: Todo[];
@@ -115,8 +130,11 @@ export interface TextContent {
 }
 
 export interface ReasoningContent {
+	id?: string;
 	thinking: string;
 	signature?: string;
+	thought_signature?: string;
+	tool_id?: string;
 	started_at?: number;
 	finished_at?: number;
 }
@@ -154,6 +172,7 @@ export interface Finish {
 export interface ShellCommand {
 	command: string;
 	output: string;
+	exit_code?: number;
 }
 
 /** A finished subagent's report back into the parent's transcript (v0.101+). */
@@ -184,7 +203,8 @@ export interface AgentMessage {
 	prompt: string;
 	run_id?: string;
 	hidden_user_message?: boolean;
-	channel?: string;
+	// v0.104 removed the client-writable channel binding: channel origin is
+	// assigned only by crush's server-side MCP channel injection path.
 }
 
 export interface AgentInfo {
@@ -192,6 +212,8 @@ export interface AgentInfo {
 	is_ready: boolean;
 	model: CatwalkModel;
 	model_cfg: SelectedModel;
+	/** Active shared main agent ("coder" or "plan"), empty until ready (v0.104+). */
+	main_agent?: string;
 }
 
 export interface AgentEvent {
@@ -218,10 +240,19 @@ export interface CatwalkReasoning {
 	default_effort_level?: string;
 }
 
+export interface CatwalkPricing {
+	input?: number;
+	output?: number;
+	cache_create?: number;
+	cache_hit?: number;
+}
+
 export interface CatwalkModel {
 	id: string;
 	name: string;
 	provider?: string;
+	type?: string;
+	pricing?: CatwalkPricing;
 	context_window?: number;
 	default_max_tokens?: number;
 	/** catwalk v3 wire shape (crush ≥ v0.101-era merge). */
@@ -244,13 +275,21 @@ export interface CatwalkModel {
 	cost_per_1m_out_cached?: number;
 }
 
+/**
+ * Stable `/providers` wire DTO (proto.Provider). Despite the historical
+ * type name, this is catalog data, not the crushrc ProviderConfig block.
+ */
 export interface ProviderConfig {
-	id?: string;
-	name?: string;
-	base_url?: string;
+	id: string;
+	name: string;
+	api_key?: string;
+	api_endpoint?: string;
 	type?: string;
-	disable?: boolean;
+	default_large_model_id?: string;
+	default_small_model_id?: string;
 	models?: CatwalkModel[];
+	default_headers?: Record<string, string>;
+	session_affinity_header?: string;
 }
 
 export type SelectedModelType = "large" | "small";
@@ -302,6 +341,8 @@ export interface PermissionRequest {
 	action: string;
 	params: unknown;
 	path: string;
+	/** Why crush classifies the action as dangerous, when it does. */
+	danger?: string;
 }
 
 export interface PermissionGrant {
@@ -310,9 +351,11 @@ export interface PermissionGrant {
 }
 
 export interface PermissionNotification {
+	session_id?: string;
 	tool_call_id: string;
 	granted: boolean;
 	denied: boolean;
+	cancelled?: boolean;
 }
 
 export interface PermissionSkipRequest {
@@ -402,6 +445,8 @@ export interface ShellCommandRequest {
 	session_id: string;
 	command: string;
 	term_width?: number;
+	/** True when this command is the session's first message, so crush titles it (v0.104+). */
+	is_first_message?: boolean;
 }
 
 export interface ShellCommandResponse {
@@ -469,6 +514,7 @@ export type EventPayloadType =
 	| "mcp_event"
 	| "file"
 	| "skills_event"
+	| "tool_progress"
 	| "client_session"
 	| "host_theme"
 	| "pinentry_prompt_request"
@@ -479,6 +525,14 @@ export type EventPayloadType =
 export interface EventPayload {
 	type: EventPayloadType | string;
 	payload: unknown;
+}
+
+/** Live, display-only output for a running shell/job tool call (v0.104+). */
+export interface ToolProgress {
+	session_id: string;
+	tool_call_id: string;
+	shell_id?: string;
+	output: string;
 }
 
 export interface RunComplete {
