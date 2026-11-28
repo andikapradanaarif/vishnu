@@ -90,6 +90,13 @@ that spawned it.
 - Health results cached `HealthCacheTTL` (3s) to keep hot paths cheap.
 - Per-child ring buffer keeps the last `LogLines` (1000) log lines.
 - `StopTimeout` 5s SIGTERM → SIGKILL on shutdown.
+- Children are launched with `CRUSH_SPAWNED_SERVER=1` by default.
+  Crush v0.104 treats a directly started `crush server` as explicit
+  infrastructure — no idle exit, no workspace auto-close, no
+  unwatched-run cancellation — while vishnu's lifecycle and
+  `VISHNU_CRUSH_DETACH_GRACE` depend on the client-spawned semantics
+  the marker restores. `VISHNU_CRUSH_HEADLESS=1` omits the marker and
+  opts into the always-on/headless lifecycle instead.
 - Children of remote projects are never spawned — `upstream` is used
   as-is.
 
@@ -113,7 +120,10 @@ that spawned it.
 - A session's run is cancelled when its last viewer detaches past
   `CRUSH_SERVER_DETACH_GRACE` (upstream 10s; children get
   `VISHNU_CRUSH_DETACH_GRACE`, default 120s, so tab sleeps don't abort
-  work). `/v1/health` answers 503 once the server commits to shutdown.
+  work). This depends on the child being marked client-spawned (see the
+  process-manager note above): a v0.104+ explicit `crush server` keeps
+  running headless instead. `/v1/health` answers 503 once the server
+  commits to shutdown.
 - **Agent auto-init**: when a sessions-list request
   (`/v1/workspaces/{id}/sessions`) arrives, `ensureAgent` fires
   `EnsureAgent` in the background — throttled to once per 30s per
@@ -329,6 +339,7 @@ automatic rollback on failure (also `--force-recreate`).
 | `VISHNU_DATA_DIR` | `~/.local/share/vishnu` | runtime data root |
 | `VISHNU_PROJECTS_DIR` | `$VISHNU_DATA_DIR/projects` | clone destination |
 | `VISHNU_CRUSH_BIN` | `crush` | child binary (image: `/usr/local/bin/crush`) |
+| `VISHNU_CRUSH_HEADLESS` | `false` | `true`/`1` keeps crush children and their runs alive after idle/client detach (v0.104 explicit-server mode) |
 | `VISHNU_PORT_START` | `9201` | first child port |
 | `VISHNU_BOOTSTRAP_EMAIL` | unset | first admin, upserted at boot |
 | `VISHNU_SESSION_TTL` | `720h` | auth session life |

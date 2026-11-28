@@ -63,7 +63,9 @@ shell-capable agent must not be LAN-exposed), `DB_{HOST,PORT,NAME,USER,PASS}`
 destination, default `$VISHNU_DATA_DIR/projects`), `VISHNU_CRUSH_BIN`,
 `VISHNU_PORT_START` (default `9201`), `VISHNU_CRUSH_DETACH_GRACE`
 (seconds passed to children as `CRUSH_SERVER_DETACH_GRACE`, default
-`120`; set `10` for upstream's default),
+`120`; set `10` for upstream's default), `VISHNU_CRUSH_HEADLESS`
+(default false; true opts into crush v0.104's always-on explicit-server
+lifecycle instead of idle/workspace reaping),
 `BREVO_{API_KEY,API_URL,FROM_EMAIL,FROM_NAME}` (sign-in codes; when
 unconfigured the code is logged so local sign-in still works).
 
@@ -115,7 +117,14 @@ slide forward on use, so revoking means deleting the row.
   and `/v1/health` answers 503 once closing (vishnu reads non-2xx as
   down and respawns). Workspaces die with the process — the web
   re-resolves the workspace every loader pass (`fetchQuery`, never a
-  cached wid).
+  cached wid). Since v0.104 this lifecycle applies only to a server
+  marked as client-spawned: a direct `crush server` is now explicit,
+  stays up when idle, and keeps workspaces/runs headless after clients
+  detach. Vishnu therefore launches children with
+  `CRUSH_SPAWNED_SERVER=1` by default to preserve its documented reaping
+  and detach-grace semantics; `VISHNU_CRUSH_HEADLESS=1` omits the marker
+  when always-on, headless project servers are the desired product
+  behavior.
 - Workspace permission level is a mode in v0.99.1, not a bool:
   `POST …/permissions/mode` (`normal`|`yolo`|`sysadmin`) replaced
   `/permissions/skip`; the current mode rides the workspace resource as
@@ -130,8 +139,8 @@ slide forward on use, so revoking means deleting the row.
   requests on `POST …/current-session` (the web reports it on room
   mount and every SSE `onopen`); `GET …/sessions/{sid}/permissions/pending`
   is the truth source the web reconciles cards against on
-  mount/focus/SSE reopen — a `permission_notification` with
-  `granted:false,denied:false` is a raise, not a resolution.
+  mount/focus/SSE reopen — a `permission_notification` with no grant,
+  denial, or cancellation flag is a raise, not a resolution.
 - Question batches: `POST …/questions/cancel` takes an optional
   `{batch_request_id}` body — without it the cancel is a no-op when
   several batches are pending, so the web always sends it.
@@ -144,6 +153,12 @@ slide forward on use, so revoking means deleting the row.
   messages, `provider_id` on agent error events (reauth surfacing —
   the web banners it per session), `started_at_ms`/`finished_at_ms`
   on tool_call/tool_result (per-tool elapsed in the transcript).
+  v0.104 adds `main_agent` on agent info, `estimated_usage` on
+  sessions, `is_first_message` on shell-command requests, richer todo
+  fields, and session-scoped `tool_progress` SSE events carrying live
+  shell/job output; it also removes the client-writable `channel` field
+  from prompt requests (channel origin is server-side only) and stops
+  returning workspace `env` values.
 - Cross-origin guard (v0.101+): TCP servers reject requests whose Host
   isn't localhost/an IP literal/the listen addr, and any request whose
   `Origin` host differs from the request Host — so the proxy strips
@@ -160,7 +175,8 @@ slide forward on use, so revoking means deleting the row.
   detaches past `CRUSH_SERVER_DETACH_GRACE` (upstream 10s), its run is
   cancelled — closing the tab mid-run now kills it. vishnu spawns
   children with `VISHNU_CRUSH_DETACH_GRACE` (default 120s) so a
-  suspended tab doesn't abort work.
+  suspended tab doesn't abort work. In `VISHNU_CRUSH_HEADLESS=1` mode
+  this cancellation does not apply: runs continue without a viewer.
 - `.crush/` data dirs are locked per process — never share a project
   path between two crush processes. `CRUSH_DATA_DIR` can relocate the
   per-project data dir (unused today).
