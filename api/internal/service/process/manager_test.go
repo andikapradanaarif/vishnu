@@ -67,6 +67,46 @@ func TestAllocPortSkipsPortsClaimedByRegisteredProjects(t *testing.T) {
 	}
 }
 
+func TestCrushChildEnvLifecycleModes(t *testing.T) {
+	base := []string{
+		"PATH=/bin",
+		"CRUSH_SPAWNED_SERVER=0",
+		"CRUSH_SERVER_DETACH_GRACE=10",
+	}
+
+	spawned := crushChildEnv(base, false, 120)
+	if got := countEnvValue(spawned, "CRUSH_SPAWNED_SERVER=1"); got != 1 {
+		t.Fatalf("spawned env has %d spawned markers, want exactly one: %v", got, spawned)
+	}
+	if got := countEnvValue(spawned, "CRUSH_SERVER_DETACH_GRACE=120"); got != 1 {
+		t.Fatalf("spawned env has %d detach-grace overrides, want exactly one: %v", got, spawned)
+	}
+
+	headless := crushChildEnv(base, true, 120)
+	for _, kv := range headless {
+		if strings.HasPrefix(kv, "CRUSH_SPAWNED_SERVER=") || strings.HasPrefix(kv, "CRUSH_SERVER_DETACH_GRACE=") {
+			t.Fatalf("headless child must not inherit lifecycle override %q", kv)
+		}
+	}
+}
+
+func TestLoadOptionsReadsHeadlessMode(t *testing.T) {
+	t.Setenv("VISHNU_CRUSH_HEADLESS", "true")
+	if !LoadOptions().Headless {
+		t.Fatal("VISHNU_CRUSH_HEADLESS=true must enable headless children")
+	}
+}
+
+func countEnvValue(env []string, want string) int {
+	count := 0
+	for _, kv := range env {
+		if kv == want {
+			count++
+		}
+	}
+	return count
+}
+
 func TestEnsureExternalChecksHealthWithoutSpawning(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/health" {
@@ -202,6 +242,9 @@ func TestEnsureSpawnsThenStopTerminatesTheChild(t *testing.T) {
 	if !strings.Contains(lines, fmt.Sprintf("fake crush on 127.0.0.1:%d", port)) {
 		t.Fatalf("child output not captured, got %q", lines)
 	}
+	if !strings.Contains(lines, "spawned_server=1") {
+		t.Fatalf("child must be marked as client-spawned for crush v0.104 lifecycle semantics, got %q", lines)
+	}
 
 	pid := readPID(t, marker)
 	if err := manager.Stop(context.Background(), project.ID); err != nil {
@@ -332,7 +375,7 @@ func main() {
 		}
 	}
 	if ` + strconv.FormatBool(!silent) + ` {
-		fmt.Println("fake crush on " + strings.TrimPrefix(addr, "tcp://"))
+		fmt.Println("fake crush on "+strings.TrimPrefix(addr, "tcp://"), "spawned_server="+os.Getenv("CRUSH_SPAWNED_SERVER"))
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, r *http.Request) {

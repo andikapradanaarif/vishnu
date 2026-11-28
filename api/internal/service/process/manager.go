@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -50,6 +51,10 @@ type Options struct {
 	// sleep or a flaky network hop; a browser UI needs a wider window.
 	// Set VISHNU_CRUSH_DETACH_GRACE=10 to match upstream exactly.
 	DetachGraceSeconds int
+	// Headless opts into crush v0.104's explicit-server lifecycle: the
+	// child stays up when idle and workspaces/runs survive client detaches.
+	// The default false preserves vishnu's client-spawned reaping behavior.
+	Headless bool
 }
 
 func LoadOptions() Options {
@@ -63,6 +68,7 @@ func LoadOptions() Options {
 		StopTimeout:          5 * time.Second,
 		LogLines:             1000,
 		DetachGraceSeconds:   getenvInt("VISHNU_CRUSH_DETACH_GRACE", 120),
+		Headless:             getenvBool("VISHNU_CRUSH_HEADLESS", false),
 	}
 }
 
@@ -302,12 +308,7 @@ func (m *Manager) spawn(project domain.Project, e *entry) error {
 	cmd.Stdout = e.logs
 	cmd.Stderr = e.logs
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if m.opts.DetachGraceSeconds > 0 {
-		cmd.Env = append(
-			os.Environ(),
-			fmt.Sprintf("CRUSH_SERVER_DETACH_GRACE=%d", m.opts.DetachGraceSeconds),
-		)
-	}
+	cmd.Env = crushChildEnv(os.Environ(), m.opts.Headless, m.opts.DetachGraceSeconds)
 
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start crush server for %s: %w", project.Name, err)
@@ -446,4 +447,39 @@ func getenvInt(key string, fallback int) int {
 		return fallback
 	}
 	return v
+}
+
+func getenvBool(key string, fallback bool) bool {
+	if v := os.Getenv(key); v != "" {
+		if parsed, err := strconv.ParseBool(v); err == nil {
+			return parsed
+		}
+	}
+	return fallback
+}
+
+// crushChildEnv isolates lifecycle overrides from the parent environment.
+// Crush v0.104 treats a directly started `crush server` as explicit: it
+// never goes idle and keeps workspaces (and their unwatched runs) open
+// after clients detach. Unless headless mode is requested, vishnu's
+// children are client-spawned infrastructure instead — the detach grace
+// and idle reaping documented since v0.101 apply only when crush sees
+// the spawned marker.
+func crushChildEnv(base []string, headless bool, detachGraceSeconds int) []string {
+	env := make([]string, 0, len(base)+2)
+	for _, kv := range base {
+		key, _, _ := strings.Cut(kv, "=")
+		if key == "CRUSH_SPAWNED_SERVER" || key == "CRUSH_SERVER_DETACH_GRACE" {
+			continue
+		}
+		env = append(env, kv)
+	}
+	if headless {
+		return env
+	}
+	env = append(env, "CRUSH_SPAWNED_SERVER=1")
+	if detachGraceSeconds > 0 {
+		env = append(env, fmt.Sprintf("CRUSH_SERVER_DETACH_GRACE=%d", detachGraceSeconds))
+	}
+	return env
 }
