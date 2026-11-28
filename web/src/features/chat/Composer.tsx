@@ -181,8 +181,9 @@ export function Composer({ wid, sid, busy }: ComposerProps) {
 					return;
 				}
 				setShellOut(null);
+				const isFirstMessage = session ? session.message_count === 0 : messages?.length === 0;
 				runShell.mutate(
-					{ sid, command: arg },
+					{ sid, command: arg, isFirstMessage },
 					{
 						onSuccess: (r) => setShellOut({ cmd: arg, output: r.output, code: r.exit_code }),
 						onError: (e) => cmdNotice(false, `shell failed: ${errorLabel(e)}`),

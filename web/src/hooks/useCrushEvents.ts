@@ -180,10 +180,10 @@ function dispatch(
 			break;
 		case "permission_notification": {
 			// A notification is also emitted when a request is raised
-			// (granted:false, denied:false) — only a grant/deny resolves
-			// and removes the card.
+			// (all three outcome flags false) — only a grant/deny, or an
+			// abandoned request's cancellation, resolves and removes the card.
 			const n = payload as PermissionNotification;
-			if (n.granted || n.denied) pendingStore.removePermission(n.tool_call_id);
+			if (n.granted || n.denied || n.cancelled) pendingStore.removePermission(n.tool_call_id);
 			break;
 		}
 		case "question_batch_request":

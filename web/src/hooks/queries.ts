@@ -436,8 +436,15 @@ export function useSummarize(wid: string | undefined) {
 export function useRunShell(wid: string | undefined) {
 	return useMutation({
 		mutationKey: ["agent", "shell"],
-		mutationFn: ({ sid, command }: { sid: string; command: string }) =>
-			agentClient.runShell(wid!, sid, command),
+		mutationFn: ({
+			sid,
+			command,
+			isFirstMessage,
+		}: {
+			sid: string;
+			command: string;
+			isFirstMessage?: boolean;
+		}) => agentClient.runShell(wid!, sid, command, isFirstMessage),
 	});
 }
 

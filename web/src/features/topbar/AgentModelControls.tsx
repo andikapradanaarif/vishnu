@@ -84,10 +84,10 @@ export function AgentModelControls({
 	// value encodes "providerId/modelId" so onChange can split it back.
 	const modelOptions = useMemo<SelectOption<string>[]>(() => {
 		const groups: SelectOption<string>[] = (providers ?? [])
-			.filter((p) => p.id && p.models && p.models.length > 0 && !p.disable)
+			.filter((p) => p.models && p.models.length > 0)
 			.map((p) => ({
-				value: p.id!,
-				label: p.name ?? p.id!,
+				value: p.id,
+				label: p.name,
 				options: p.models!.map((m) => ({
 					value: `${p.id}/${m.id}`,
 					label: m.name || m.id,
