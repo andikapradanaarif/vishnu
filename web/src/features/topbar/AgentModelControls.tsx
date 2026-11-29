@@ -45,13 +45,15 @@ interface AgentModelControlsProps {
 	agentClassName?: string;
 	modelClassName?: string;
 	effortClassName?: string;
-	/** Dialogs show field labels; the compact topbar uses placeholders. */
+	/** Dialogs show field labels; the compact composer toolbar uses placeholders. */
 	showLabels?: boolean;
+	/** Trigger size — `sm` for the composer toolbar. */
+	size?: "sm" | "md";
 }
 
-/** Agent + model selects — shared between the topbar and the settings
-    dialog. The agent is workspace-wide and stored by vishnu (crush resets
-    it per child start); with a `sid` the model picker is room-scoped. */
+/** Agent + model selects — shared between the composer toolbar and the
+    settings dialog. The agent is workspace-wide and stored by vishnu (crush
+    resets it per child start); with a `sid` the model picker is room-scoped. */
 export function AgentModelControls({
 	pid,
 	wid,
@@ -60,6 +62,7 @@ export function AgentModelControls({
 	modelClassName,
 	effortClassName,
 	showLabels,
+	size = "md",
 }: AgentModelControlsProps) {
 	const { data: agentInfo } = useAgentInfo(wid);
 	const { data: config } = useConfig(wid);
@@ -180,14 +183,14 @@ export function AgentModelControls({
 		});
 	};
 
-	const namePrefix = showLabels ? "settings" : "topbar";
+	const namePrefix = showLabels ? "settings" : "composer";
 	const modelPending = sid ? setSessionModel.isPending : setModel.isPending;
 
 	return (
 		<>
 			<Select
 				name={`${namePrefix}-agent`}
-				size="md"
+				size={size}
 				label={showLabels ? "Agent" : undefined}
 				placeholder="Agent"
 				options={agentOptions}
@@ -198,7 +201,7 @@ export function AgentModelControls({
 			/>
 			<Select
 				name={`${namePrefix}-model`}
-				size="md"
+				size={size}
 				label={showLabels ? (sid ? "Session model" : "Default model") : undefined}
 				placeholder="Model"
 				value={currentModelValue}
@@ -211,9 +214,9 @@ export function AgentModelControls({
 			{effortLevels.length > 0 && (
 				<Select
 					name={`${namePrefix}-effort`}
-					size="md"
+					size={size}
 					label={showLabels ? (sid ? "Session effort" : "Default effort") : undefined}
-					placeholder={currentEffort ? "Effort" : "Effort · model default"}
+					placeholder={currentEffort ? "Effort" : "Effort: default"}
 					value={effortValue}
 					options={effortOptions}
 					onChange={onEffortChange}

@@ -2,7 +2,6 @@ import { useState, type ReactNode } from "react";
 import { Icon } from "@iconify/react";
 import { Button } from "@vishnu/ui-component/button";
 import { Dialog } from "@vishnu/ui-component/dialog";
-import { EmptyState } from "@vishnu/ui-component/emptyState";
 import { usePendingState } from "@/services/pendingStore";
 import { LoadingSpinner } from "@vishnu/ui-component/loadingAnimation";
 import { useCreateSession, useDeleteSession, useSessions } from "@/hooks/queries";
@@ -13,11 +12,26 @@ interface SessionSidebarProps {
 	wid: string;
 	activeId: string | undefined;
 	onSelect: (id: string) => void;
-	/** Replaces the "SESSIONS" title — e.g. the project switcher on md+. */
+	/** Sits above the new-session button — the project switcher. */
 	header?: ReactNode;
+	/** Pinned below the list — account row. */
+	footer?: ReactNode;
 }
 
-export function SessionSidebar({ wid, activeId, onSelect, header }: SessionSidebarProps) {
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Buckets sessions by last activity so long lists scan by recency. */
+function groupLabel(epochSeconds: number, now: number): string {
+	const startOfToday = new Date(now);
+	startOfToday.setHours(0, 0, 0, 0);
+	const t = epochSeconds * 1000;
+	if (t >= startOfToday.getTime()) return "Today";
+	if (t >= startOfToday.getTime() - DAY) return "Yesterday";
+	if (t >= startOfToday.getTime() - 6 * DAY) return "This week";
+	return "Older";
+}
+
+export function SessionSidebar({ wid, activeId, onSelect, header, footer }: SessionSidebarProps) {
 	const { data: sessions, isLoading, error } = useSessions(wid);
 	const createSession = useCreateSession(wid);
 	const deleteSession = useDeleteSession(wid);
@@ -26,81 +40,99 @@ export function SessionSidebar({ wid, activeId, onSelect, header }: SessionSideb
 	const deleting = sessions?.find((s) => s.id === deletingId);
 
 	const sorted = [...(sessions ?? [])].sort((a, b) => b.updated_at - a.updated_at);
+	const now = Date.now();
+	const groups: { label: string; items: Session[] }[] = [];
+	for (const s of sorted) {
+		const label = groupLabel(s.updated_at, now);
+		const last = groups.at(-1);
+		if (last?.label === label) last.items.push(s);
+		else groups.push({ label, items: [s] });
+	}
 
 	return (
-		<div className="flex h-full flex-col">
-			<div className="flex h-14 shrink-0 items-center gap-1 border-b-2 border-border px-3">
-				{header ?? (
-					<span className="font-display text-sm tracking-[0.25em] text-on-surface-muted">
-						SESSIONS
-					</span>
-				)}
-			</div>
+		<div className="flex h-full min-h-0 flex-col">
+			{header}
 
-			<div className="flex-1 overflow-y-auto px-1.5 py-2">
+			<div className="px-3 pt-3 pb-1">
 				<Button
-					variant="outlined"
-					size="sm"
-					className="mb-2 w-full justify-start font-display"
-					icon={<Icon icon="ri:add-line" width={16} />}
+					size="md"
+					className="w-full justify-center font-display text-lg tracking-[0.08em]"
+					icon={<Icon icon="ri:add-line" width={18} />}
 					isLoading={createSession.isPending}
 					onClick={() => createSession.mutate(undefined, { onSuccess: (s) => onSelect(s.id) })}
 				>
-					NEW SESSION
+					New session
 				</Button>
+			</div>
+
+			<nav aria-label="Sessions" className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
 				{isLoading && (
-					<div className="flex items-center justify-center gap-2 py-6 text-center font-display text-sm text-on-surface-muted">
-						<LoadingSpinner size={14} className="text-primary-400" /> loading…
+					<div className="flex items-center justify-center gap-2 py-8 text-sm text-on-surface-muted">
+						<LoadingSpinner size={14} className="text-primary-400" /> Loading sessions…
 					</div>
 				)}
 				{error && <p className="px-2 py-4 text-xs text-danger-400">{error.message}</p>}
-				{!isLoading && sorted.length === 0 && (
-					<EmptyState text="No saves yet" className="py-8 font-display text-lg" />
+				{!isLoading && !error && sorted.length === 0 && (
+					<p className="px-3 py-8 text-center text-sm text-ghost">
+						No sessions yet. Start one above.
+					</p>
 				)}
 
-				{sorted.map((s) => (
-					<SessionRow
-						key={s.id}
-						session={s}
-						active={s.id === activeId}
-						busy={busy[s.id] ?? s.is_busy}
-						onSelect={() => onSelect(s.id)}
-						onDelete={() => setDeletingId(s.id)}
-					/>
+				{groups.map((group) => (
+					<section key={group.label}>
+						<h2 className="eyebrow px-2 pt-4 pb-1.5">{group.label}</h2>
+						<ul className="flex flex-col gap-0.5">
+							{group.items.map((s) => (
+								<li key={s.id}>
+									<SessionRow
+										session={s}
+										active={s.id === activeId}
+										busy={busy[s.id] ?? s.is_busy}
+										onSelect={() => onSelect(s.id)}
+										onDelete={() => setDeletingId(s.id)}
+									/>
+								</li>
+							))}
+						</ul>
+					</section>
 				))}
-			</div>
+			</nav>
+
+			{footer}
 
 			<Dialog
 				isOpen={deletingId !== null}
 				onClose={() => setDeletingId(null)}
-				title="DELETE SESSION"
+				title="Delete session?"
+				titleClassName="font-display text-2xl"
 				containerClassName="mx-3 w-full max-w-sm"
-				className="w-full"
+				className="w-full pixel-border bg-surface"
 			>
-				<p className="text-sm text-on-surface-muted">
-					Delete “{deleting?.title || "New session"}”? Its messages and plan are removed
-					permanently.
+				<p className="text-sm leading-relaxed text-on-surface-muted">
+					<span className="text-on-surface">“{deleting?.title || "New session"}”</span> and its
+					messages and plan will be removed permanently.
 				</p>
-				<div className="mt-4 flex justify-end gap-2">
+				<div className="mt-5 flex justify-end gap-2">
 					<Button
-						variant="outlined"
-						size="sm"
-						className="font-display"
+						variant="text"
+						size="md"
+						className="font-display text-lg"
 						onClick={() => setDeletingId(null)}
 					>
-						CANCEL
+						Cancel
 					</Button>
 					<Button
 						color="danger"
-						size="sm"
-						className="font-display"
+						size="md"
+						className="font-display text-lg"
+						icon={<Icon icon="ri:delete-bin-line" width={16} />}
 						isLoading={deleteSession.isPending}
 						onClick={() =>
 							deletingId &&
 							deleteSession.mutate(deletingId, { onSuccess: () => setDeletingId(null) })
 						}
 					>
-						DELETE
+						Delete
 					</Button>
 				</div>
 			</Dialog>
@@ -117,60 +149,79 @@ interface SessionRowProps {
 }
 
 function SessionRow({ session, active, busy, onSelect, onDelete }: SessionRowProps) {
+	const meta = [
+		session.message_count > 0 ? `${session.message_count} msgs` : null,
+		session.cost > 0 ? formatCost(session.cost) : null,
+	].filter(Boolean);
+
 	return (
 		<div
-			role="button"
-			tabIndex={0}
-			onClick={onSelect}
-			onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onSelect()}
-			className={`group mb-0.5 cursor-pointer border-l-2 px-2.5 py-2 ${
-				active ? "border-primary-500 bg-raised" : "border-transparent hover:bg-raised"
+			className={`group relative flex items-stretch border-l-2 transition-colors ${
+				active
+					? "border-primary-400 bg-primary-500/12"
+					: "border-transparent hover:border-border-strong hover:bg-raised"
 			}`}
 		>
-			<div className="flex items-start gap-2">
-				<span className="mt-0.5 shrink-0 font-display text-lg text-primary-400">
-					{active ? "▸" : " "}
+			<button
+				type="button"
+				onClick={onSelect}
+				aria-current={active ? "page" : undefined}
+				className="min-w-0 flex-1 px-2.5 py-2 text-left"
+			>
+				<span className="flex items-center gap-2">
+					<StatusDot busy={busy} attached={session.attached_clients} />
+					<span
+						className={`min-w-0 flex-1 truncate text-sm ${
+							active ? "text-on-surface" : "text-ink-2 group-hover:text-on-surface"
+						}`}
+					>
+						{session.title || "New session"}
+					</span>
 				</span>
-				<div className="min-w-0 flex-1">
-					<div className="flex items-center gap-1.5">
-						<span className="min-w-0 flex-1 truncate text-sm text-on-surface">
-							{session.title || "New session"}
-						</span>
-					</div>
-					<div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-on-surface-muted">
+				<span className="mt-1 flex items-center gap-2 pl-4 text-[11px] text-ghost">
+					<span className="min-w-0 flex-1 truncate">
 						{busy ? (
-							<span className="flex items-center gap-1 text-success-400">
-								<LoadingSpinner size={10} className="text-success-400" /> working
-							</span>
-						) : session.attached_clients > 0 ? (
-							<span className="text-success-400">
-								● {session.attached_clients} {session.attached_clients === 1 ? "client" : "clients"}
-							</span>
+							<span className="text-success-400">working…</span>
 						) : (
-							<span className="text-ghost">idle</span>
+							meta.join(" · ") || "empty"
 						)}
-						{session.message_count > 0 && <span>{session.message_count} msgs</span>}
-						{session.cost > 0 && <span>{formatCost(session.cost)}</span>}
-						<span
-							className="ml-auto shrink-0"
-							title={new Date(session.updated_at * 1000).toLocaleString()}
-						>
-							{sessionTime(session.updated_at)}
-						</span>
-					</div>
-				</div>
-				<button
-					className="shrink-0 p-0.5 text-ghost opacity-100 transition-opacity hover:text-danger-400 md:opacity-0 md:group-hover:opacity-100"
-					onClick={(e) => {
-						e.stopPropagation();
-						onDelete();
-					}}
-					title="Delete session"
-					aria-label="Delete session"
-				>
-					<Icon icon="ri:delete-bin-line" width={15} />
-				</button>
-			</div>
+					</span>
+					<span
+						className="shrink-0 tabular-nums"
+						title={new Date(session.updated_at * 1000).toLocaleString()}
+					>
+						{sessionTime(session.updated_at)}
+					</span>
+				</span>
+			</button>
+			<button
+				type="button"
+				onClick={onDelete}
+				title="Delete session"
+				aria-label={`Delete ${session.title || "session"}`}
+				className="flex w-8 shrink-0 items-center justify-center text-ghost transition-opacity hover:text-danger-400 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+			>
+				<Icon icon="ri:delete-bin-line" width={15} />
+			</button>
 		</div>
 	);
+}
+
+function StatusDot({ busy, attached }: { busy: boolean; attached: number }) {
+	if (busy) {
+		return (
+			<span className="flex size-2 shrink-0 items-center justify-center" title="Agent is working">
+				<LoadingSpinner size={10} className="text-success-400" />
+			</span>
+		);
+	}
+	if (attached > 0) {
+		return (
+			<span
+				className="size-2 shrink-0 bg-success-400"
+				title={`${attached} ${attached === 1 ? "client" : "clients"} attached`}
+			/>
+		);
+	}
+	return <span className="size-2 shrink-0 border border-border-strong" title="Idle" />;
 }

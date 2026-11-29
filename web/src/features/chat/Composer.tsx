@@ -19,6 +19,8 @@ import {
 } from "@/hooks/queries";
 import { errorLabel } from "@/utils/errors";
 import { clamp } from "@/utils/format";
+import { AgentModelControls } from "@/features/topbar/AgentModelControls";
+import { IconButton } from "@/features/shell/IconButton";
 
 interface ComposerProps {
 	wid: string;
@@ -280,66 +282,104 @@ export function Composer({ wid, sid, busy }: ComposerProps) {
 		);
 	};
 
+	const toggleAutoApprove = () =>
+		setSessionSkip.mutate(!skipEffective, {
+			onSuccess: () =>
+				cmdNotice(true, `auto-approve ${!skipEffective ? "on" : "off"} for this session`),
+			onError: (e) => cmdNotice(false, `toggle failed: ${errorLabel(e)}`),
+		});
+
+	const openCommands = () => {
+		setDraft("/");
+		setMenuIdx(0);
+		setMenuDismissed(false);
+		requestAnimationFrame(() => {
+			areaRef.current?.focus();
+			autogrow();
+		});
+	};
+
+	const canSend = value.trim().length > 0;
+
 	return (
-		<div className="safe-bottom border-t-2 border-border bg-surface px-3 pt-3 pb-6 sm:px-6">
-			<div className="relative mx-auto w-full min-w-0">
+		<div className="safe-bottom shrink-0 bg-cabinet px-3 pt-2 sm:px-6">
+			<div className="relative mx-auto w-full max-w-3xl min-w-0">
 				{menuOpen && (
-					<div className="absolute bottom-full left-0 mb-2 w-full max-w-md border-2 border-border bg-raised shadow-[6px_6px_0_rgba(0,0,0,0.35)]">
+					<div
+						role="listbox"
+						aria-label="Slash commands"
+						className="absolute bottom-full left-0 z-20 mb-2 w-full max-w-lg border-2 border-border-strong bg-surface shadow-[6px_6px_0_rgba(0,0,0,0.45)]"
+					>
+						<div className="eyebrow border-b border-border px-3 py-2">Commands</div>
 						{filtered.map((cmd, i) => (
 							<button
 								key={cmd.name}
 								type="button"
+								role="option"
+								aria-selected={i === activeIdx}
 								onMouseEnter={() => setMenuIdx(i)}
 								onClick={() => pick(cmd)}
-								className={`flex w-full items-baseline gap-3 px-3 py-2 text-left ${
-									i === activeIdx ? "bg-primary-500/20 text-on-surface" : "text-on-surface-muted"
+								className={`flex w-full items-baseline gap-3 border-l-2 px-3 py-2 text-left ${
+									i === activeIdx
+										? "border-primary-400 bg-primary-500/15 text-on-surface"
+										: "border-transparent text-on-surface-muted"
 								}`}
 							>
-								<span className="shrink-0 font-display text-sm text-primary-400">
+								<span className="w-28 shrink-0 font-display text-lg leading-none text-primary-400">
 									/{cmd.name}
 									{cmd.hint && <span className="text-ghost"> {cmd.hint}</span>}
 								</span>
 								<span className="min-w-0 flex-1 truncate text-xs">{cmd.desc}</span>
 							</button>
 						))}
-						<div className="border-t border-border px-3 py-1.5 font-display text-[10px] tracking-[0.15em] text-ghost">
-							↑↓ select · enter run · esc close
+						<div className="flex items-center gap-3 border-t border-border px-3 py-1.5 text-[11px] text-ghost">
+							<span>
+								<span className="kbd">↑</span> <span className="kbd">↓</span> select
+							</span>
+							<span>
+								<span className="kbd">Enter</span> run
+							</span>
+							<span>
+								<span className="kbd">Esc</span> close
+							</span>
 						</div>
 					</div>
 				)}
 
 				{shellOut && (
-					<div className="absolute bottom-full left-0 mb-2 w-full max-w-2xl border-2 border-border bg-surface-alt px-3 py-2 font-mono text-xs">
-						<div className="flex items-start justify-between gap-2">
-							<span className="text-success-400">$ {shellOut.cmd}</span>
-							<span className="flex items-center gap-2">
+					<div className="absolute bottom-full left-0 z-10 mb-2 w-full border-2 border-border-strong bg-cabinet font-mono text-xs shadow-[6px_6px_0_rgba(0,0,0,0.45)]">
+						<div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+							<span className="min-w-0 truncate text-success-400">$ {shellOut.cmd}</span>
+							<span className="flex shrink-0 items-center gap-2">
 								<span className={shellOut.code === 0 ? "text-ghost" : "text-danger-400"}>
 									exit {shellOut.code}
 								</span>
 								<button
 									type="button"
 									onClick={() => setShellOut(null)}
-									className="text-ghost hover:text-on-surface"
+									className="p-0.5 text-ghost hover:text-on-surface"
 									aria-label="Dismiss shell output"
+									title="Dismiss"
 								>
-									<Icon icon="ri:close-line" width={14} />
+									<Icon icon="ri:close-line" width={16} />
 								</button>
 							</span>
 						</div>
 						{shellOut.output && (
-							<pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap text-on-surface-muted">
+							<pre className="max-h-56 overflow-auto px-3 py-2 leading-relaxed whitespace-pre-wrap text-on-surface-muted">
 								{clamp(shellOut.output, 4000)}
 							</pre>
 						)}
 					</div>
 				)}
 
-				<div className="flex items-end gap-2">
+				<div className="border-2 border-border bg-surface transition-colors focus-within:border-primary-500">
 					<textarea
 						ref={areaRef}
 						rows={1}
 						value={value}
-						placeholder={busy ? "agent is working…" : "message the agent…"}
+						aria-label="Message"
+						placeholder={busy ? "Agent is working — messages will queue…" : "Message the agent…"}
 						onChange={(e) => {
 							setDraft(e.target.value);
 							setMenuIdx(0);
@@ -395,48 +435,99 @@ export function Composer({ wid, sid, busy }: ComposerProps) {
 								send();
 							}
 						}}
-						className="max-h-[200px] min-h-[36px] min-w-0 flex-1 resize-none border-2 border-border bg-raised px-3 py-1.5 text-sm text-on-surface outline-none placeholder:text-ghost focus:border-primary-500"
+						className="composer-input block max-h-[240px] min-h-[52px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-relaxed text-on-surface outline-none placeholder:text-ghost"
 					/>
-					{busy ? (
-						<Button
-							size="sm"
-							variant="outlined"
-							color="danger"
-							className="font-display"
-							icon={<Icon icon="ri:stop-fill" width={14} />}
-							onClick={() => cancelRun.mutate(sid)}
-							isLoading={cancelRun.isPending}
-						>
-							STOP
-						</Button>
-					) : (
-						<Button
-							size="md"
-							className="px-3"
-							onClick={send}
-							disabled={!value.trim()}
-							isLoading={sendPrompt.isPending}
-							aria-label="Send message"
-						>
-							<Icon icon="ri:send-plane-2-fill" width={18} />
-						</Button>
-					)}
+
+					<div className="flex items-center gap-1 px-1.5 pb-1.5">
+						<div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+							{projectId && (
+								<AgentModelControls
+									pid={projectId}
+									wid={wid}
+									sid={sid}
+									size="sm"
+									agentClassName="select-ghost w-24 shrink-0"
+									modelClassName="select-ghost w-40 shrink-0 sm:w-56"
+									effortClassName="select-ghost w-28 shrink-0"
+								/>
+							)}
+							<button
+								type="button"
+								onClick={toggleAutoApprove}
+								disabled={setSessionSkip.isPending}
+								aria-pressed={skipEffective}
+								title={
+									skipEffective
+										? `Auto-approve is on (${skipOverride != null ? "this session" : "workspace default"}) — click to ask before tools run`
+										: "Tools ask for permission — click to auto-approve in this session"
+								}
+								className={`flex h-8 shrink-0 items-center gap-1.5 border px-2 text-xs transition-colors ${
+									skipEffective
+										? "border-warning-500/50 bg-warning-950/40 text-warning-300 hover:border-warning-400"
+										: "border-transparent text-on-surface-muted hover:border-border-strong hover:bg-raised"
+								}`}
+							>
+								<Icon
+									icon={skipEffective ? "ri:shield-flash-line" : "ri:shield-check-line"}
+									width={15}
+								/>
+								<span className="hidden sm:inline">{skipEffective ? "Auto-approve" : "Ask"}</span>
+							</button>
+							<IconButton
+								icon="ri:slash-commands-2"
+								label="Commands"
+								size={16}
+								className="size-8"
+								onClick={openCommands}
+							/>
+						</div>
+
+						<span className="hidden shrink-0 items-center gap-1 pr-2 text-[11px] text-ghost lg:flex">
+							<span className="kbd">Enter</span> send
+							<span className="ml-1.5 kbd">⇧ Enter</span> newline
+						</span>
+
+						{busy && (
+							<Button
+								size="sm"
+								variant="outlined"
+								color="danger"
+								className="h-8 shrink-0 font-display text-base"
+								icon={<Icon icon="ri:stop-fill" width={14} />}
+								onClick={() => cancelRun.mutate(sid)}
+								isLoading={cancelRun.isPending}
+								title="Stop the current run"
+							>
+								Stop
+							</Button>
+						)}
+						{(!busy || canSend) && (
+							<Button
+								size="sm"
+								className="size-8 shrink-0 justify-center !px-0"
+								onClick={send}
+								disabled={!canSend}
+								isLoading={sendPrompt.isPending}
+								aria-label={busy ? "Queue message" : "Send message"}
+								title={busy ? "Queue message" : "Send (Enter)"}
+							>
+								<Icon icon="ri:arrow-up-line" width={18} />
+							</Button>
+						)}
+					</div>
 				</div>
+
+				{(sendPrompt.isError || cmdMsg) && (
+					<div className="mt-1.5 flex flex-col gap-0.5 px-1 text-xs">
+						{sendPrompt.isError && (
+							<p className="text-danger-400">Failed to send: {errorLabel(sendPrompt.error)}</p>
+						)}
+						{cmdMsg && (
+							<p className={cmdMsg.ok ? "text-success-400" : "text-danger-400"}>{cmdMsg.text}</p>
+						)}
+					</div>
+				)}
 			</div>
-			{sendPrompt.isError && (
-				<p className="mt-1 w-full font-display text-xs text-danger-400">
-					Failed to send: {errorLabel(sendPrompt.error)}
-				</p>
-			)}
-			{cmdMsg && (
-				<p
-					className={`mt-1 w-full font-display text-xs ${
-						cmdMsg.ok ? "text-success-400" : "text-danger-400"
-					}`}
-				>
-					{cmdMsg.text}
-				</p>
-			)}
 		</div>
 	);
 }
