@@ -77,7 +77,7 @@ export function ProjectPicker({ onSelect, onLogout }: ProjectPickerProps) {
 			<main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-4 py-8 sm:px-6">
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div className="flex items-baseline gap-3">
-						<h1 className="font-display text-3xl leading-none text-on-surface">Projects</h1>
+						<h1 className="font-display text-2xl leading-none text-on-surface">Projects</h1>
 						{!isLoading && list.length > 0 && (
 							<span className="text-xs text-ghost tabular-nums">{list.length}</span>
 						)}
@@ -162,7 +162,7 @@ export function ProjectPicker({ onSelect, onLogout }: ProjectPickerProps) {
 										</span>
 										<span className="min-w-0 flex-1">
 											<span className="flex flex-wrap items-center gap-2">
-												<span className="truncate font-display text-2xl leading-none text-on-surface">
+												<span className="truncate font-display text-xl leading-none text-on-surface">
 													{project.name}
 												</span>
 												<Chip

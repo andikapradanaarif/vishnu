@@ -54,7 +54,7 @@ export function SettingsDialog({
 			isOpen={isOpen}
 			onClose={onClose}
 			title="Project settings"
-			titleClassName="font-display text-2xl"
+			titleClassName="font-display text-3xl"
 			containerClassName="mx-3 w-full max-w-lg"
 			className="w-full pixel-border bg-surface"
 		>
