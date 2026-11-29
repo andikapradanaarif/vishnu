@@ -47,16 +47,16 @@ export function ProjectHome({ projectId, wid }: ProjectHomeProps) {
 
 	if (bootstrapping.current || createSession.isPending) {
 		return (
-			<div className="flex flex-1 items-center justify-center gap-3 font-display text-lg text-on-surface-muted">
-				<LoadingSpinner size={18} className="text-primary-400" />
-				preparing a session…
+			<div className="flex flex-1 items-center justify-center gap-3 text-sm text-on-surface-muted">
+				<LoadingSpinner size={16} className="text-primary-400" />
+				Preparing a session…
 			</div>
 		);
 	}
 
 	return (
-		<div className="flex flex-1 items-center justify-center">
-			<EmptyState text="Pick a session or start a new one" className="py-16 font-display text-lg" />
+		<div className="flex flex-1 items-center justify-center px-4 text-center">
+			<EmptyState text="Pick a session or start a new one" className="py-16 font-display text-xl" />
 		</div>
 	);
 }

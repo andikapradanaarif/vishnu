@@ -6,6 +6,7 @@ import {
 	type FormEvent,
 	type KeyboardEvent,
 } from "react";
+import { Icon } from "@iconify/react";
 import { Button } from "@vishnu/ui-component/button";
 import { Input } from "@vishnu/ui-component/input";
 import { ApiError } from "@vishnu/api-contract/client";
@@ -75,7 +76,7 @@ export function LoginScreen({ onSuccess }: { onSuccess?: () => void }) {
 		event.preventDefault();
 		const value = email.trim();
 		if (!value || !value.includes("@")) {
-			setEmailError("enter a valid email");
+			setEmailError("Enter a valid email address.");
 			return;
 		}
 		setEmailError(undefined);
@@ -86,7 +87,7 @@ export function LoginScreen({ onSuccess }: { onSuccess?: () => void }) {
 		event.preventDefault();
 		const code = digits.join("");
 		if (code.length !== CODE_LENGTH) {
-			setCodeError("enter all six digits");
+			setCodeError("Enter all six digits.");
 			return;
 		}
 		setCodeError(undefined);
@@ -98,20 +99,20 @@ export function LoginScreen({ onSuccess }: { onSuccess?: () => void }) {
 				onError: (error) => {
 					switch (codeOf(error)) {
 						case "invalid_code":
-							setCodeError("wrong code");
+							setCodeError("Wrong code — double-check and try again.");
 							break;
 						case "code_expired":
-							setCodeError("expired — request a new one");
+							setCodeError("Code expired — request a new one below.");
 							break;
 						case "too_many_attempts":
-							setCodeError("locked out — request a new code");
+							setCodeError("Too many attempts — request a new code.");
 							break;
 						case "invalid_email":
 							setPhase("email");
-							setEmailError("enter a valid email");
+							setEmailError("Enter a valid email address.");
 							break;
 						default:
-							setBanner(errorLabel(error, "sign-in failed — try again"));
+							setBanner(errorLabel(error, "Sign-in failed — try again."));
 					}
 				},
 			},
@@ -157,26 +158,33 @@ export function LoginScreen({ onSuccess }: { onSuccess?: () => void }) {
 	};
 
 	return (
-		<div className="flex min-h-dvh items-center justify-center bg-cabinet px-4">
-			<div className="w-full max-w-sm pixel-border bg-surface p-6">
+		<div className="flex min-h-dvh items-center justify-center bg-cabinet px-4 py-8">
+			<div className="w-full max-w-md border-2 border-border border-t-4 border-t-primary-500 bg-surface p-6 shadow-[8px_8px_0_rgba(0,0,0,0.45)] sm:p-8">
 				<div className="text-center">
-					<h1 className="glow font-logo text-xl tracking-[0.2em] text-primary-400">VISHNU</h1>
-					<p className="mt-4 font-display text-lg text-on-surface-muted">
-						{phase === "email" ? "Enter your email to continue" : "Enter the six-digit code"}
+					<h1 className="glow font-logo text-xl tracking-[0.25em] text-primary-400">VISHNU</h1>
+					<p className="mt-3 text-sm text-on-surface-muted">
+						{phase === "email"
+							? "Sign in with a one-time code sent to your email."
+							: "Enter the 6-digit code sent to your inbox."}
 					</p>
 				</div>
 
 				{banner && (
-					<p className="mt-4 border-2 border-danger-500 bg-danger-950/40 px-3 py-2 font-display text-sm text-danger-300">
-						{banner}
-					</p>
+					<div className="mt-5 flex items-start gap-2 border-2 border-danger-500/70 bg-danger-950/40 px-3 py-2.5 text-xs leading-relaxed text-danger-200">
+						<Icon
+							icon="ri:error-warning-line"
+							width={16}
+							className="mt-0.5 shrink-0 text-danger-400"
+						/>
+						<span>{banner}</span>
+					</div>
 				)}
 
 				{phase === "email" ? (
-					<form className="mt-6 flex flex-col gap-4" onSubmit={submitEmail}>
+					<form className="mt-6 flex flex-col gap-5" onSubmit={submitEmail}>
 						<Input
 							name="email"
-							label="Email"
+							label="Email address"
 							type="email"
 							autoComplete="email"
 							placeholder="you@example.com"
@@ -184,34 +192,36 @@ export function LoginScreen({ onSuccess }: { onSuccess?: () => void }) {
 							onChange={(event) => setEmail(event.target.value)}
 							error={emailError}
 							required
-							className="text-lg! px-4! py-3!"
+							className="px-3.5! py-2.5! text-base!"
 						/>
 						<Button
 							type="submit"
-							className="w-full font-display text-lg tracking-[0.2em]"
+							size="lg"
+							className="w-full justify-center font-display text-xl tracking-[0.15em]"
 							isLoading={requestOtp.isPending}
 						>
-							CONTINUE
+							Continue
 						</Button>
 					</form>
 				) : (
-					<form className="mt-6 flex flex-col gap-4" onSubmit={submitCode}>
-						<div className="flex items-center justify-between gap-3 font-display text-lg text-on-surface">
-							<span className="truncate">{email}</span>
+					<form className="mt-6 flex flex-col gap-5" onSubmit={submitCode}>
+						<div className="flex items-center justify-between gap-3 border border-border bg-surface-alt px-3 py-2 text-sm">
+							<span className="min-w-0 truncate text-on-surface">{email}</span>
 							<button
 								type="button"
-								className="shrink-0 border-b-2 border-info-500/60 px-1 text-info-400 hover:border-info-300 hover:text-info-200"
+								className="shrink-0 text-xs text-primary-400 underline decoration-dotted underline-offset-2 hover:text-primary-300"
 								onClick={() => {
 									setPhase("email");
 									setBanner(undefined);
 									setCodeError(undefined);
 								}}
 							>
-								EDIT
+								Change
 							</button>
 						</div>
 
 						<div>
+							<div className="eyebrow mb-2">Verification code</div>
 							<div className="flex justify-between gap-2">
 								{digits.map((digit, index) => (
 									<input
@@ -227,32 +237,33 @@ export function LoginScreen({ onSuccess }: { onSuccess?: () => void }) {
 										onKeyDown={(event) => onCellKeyDown(index, event)}
 										onPaste={(event) => onCellPaste(index, event)}
 										aria-label={`Code digit ${index + 1}`}
-										className="h-14 w-full min-w-0 border-2 border-border bg-raised text-center font-display text-2xl text-on-surface outline-none focus:border-primary-500"
+										className="h-14 w-full min-w-0 border-2 border-border bg-surface-alt text-center font-display text-3xl text-on-surface tabular-nums outline-none transition-colors focus:border-primary-400 focus:bg-raised"
 									/>
 								))}
 							</div>
-							{codeError && (
-								<p className="mt-2 font-display text-sm text-danger-400">{codeError}</p>
-							)}
+							{codeError && <p className="mt-2 text-xs text-danger-400">{codeError}</p>}
 						</div>
 
 						<Button
 							type="submit"
-							className="w-full font-display text-lg tracking-[0.2em]"
+							size="lg"
+							className="w-full justify-center font-display text-xl tracking-[0.15em]"
 							isLoading={verify.isPending}
 							disabled={digits.join("").length !== CODE_LENGTH}
 						>
-							SIGN IN
+							Sign in
 						</Button>
 
-						<button
-							type="button"
-							className="font-display text-sm text-on-surface-muted hover:text-primary-400 disabled:cursor-not-allowed disabled:opacity-50"
-							disabled={cooldown > 0 || requestOtp.isPending}
-							onClick={() => sendCode(email.trim(), false)}
-						>
-							{cooldown > 0 ? `RESEND (${cooldown})` : "RESEND"}
-						</button>
+						<div className="text-center">
+							<button
+								type="button"
+								className="text-xs text-on-surface-muted hover:text-primary-400 disabled:cursor-not-allowed disabled:opacity-50"
+								disabled={cooldown > 0 || requestOtp.isPending}
+								onClick={() => sendCode(email.trim(), false)}
+							>
+								{cooldown > 0 ? `Resend code in ${cooldown}s` : "Didn't receive a code? Resend"}
+							</button>
+						</div>
 					</form>
 				)}
 			</div>

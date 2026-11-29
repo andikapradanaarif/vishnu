@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Icon } from "@iconify/react";
 import { Button } from "@vishnu/ui-component/button";
 import { Dialog } from "@vishnu/ui-component/dialog";
 import { Input } from "@vishnu/ui-component/input";
@@ -12,8 +13,8 @@ type Source = "github" | "link" | "external";
 
 const SOURCE_TABS: [Tab<Source>, Tab<Source>, Tab<Source>] = [
 	{ value: "github", label: "GitHub" },
-	{ value: "link", label: "Link" },
-	{ value: "external", label: "Remote" },
+	{ value: "link", label: "Local path" },
+	{ value: "external", label: "Remote server" },
 ];
 
 interface AddProjectDialogProps {
@@ -23,12 +24,11 @@ interface AddProjectDialogProps {
 
 function createError(error: unknown): string {
 	if (error instanceof ApiError) {
-		if (error.status === 409) return "[conflict] already registered";
-		if (error.status === 403)
-			return "[forbidden] server can't reach that repo — check its git auth";
-		if (error.code === "invalid_path") return "[invalid_path] directory not found on the server";
+		if (error.status === 409) return "This project is already registered.";
+		if (error.status === 403) return "Server can't reach that repo — check its git credentials.";
+		if (error.code === "invalid_path") return "Directory not found on the server.";
 	}
-	return errorLabel(error, "couldn't create the project — try again");
+	return errorLabel(error, "Couldn't create the project — try again.");
 }
 
 /** Three source tabs; exactly one source field is sent per create. */
@@ -65,21 +65,21 @@ export function AddProjectDialog({ isOpen, onClose }: AddProjectDialogProps) {
 
 		if (source === "github") {
 			if (!repoUrl.trim()) {
-				setFieldError("enter a repository");
+				setFieldError("Enter a repository (e.g. owner/repo).");
 				return;
 			}
 			req.repo_url = repoUrl.trim();
 		} else if (source === "link") {
 			const value = path.trim();
 			if (!value || !value.startsWith("/")) {
-				setFieldError("enter an absolute path on the server");
+				setFieldError("Enter an absolute path on the server.");
 				return;
 			}
 			req.path = value;
 		} else {
 			const value = upstream.trim();
 			if (!value || !/^https?:\/\//.test(value)) {
-				setFieldError("enter an http(s) URL");
+				setFieldError("Enter a valid http(s) URL.");
 				return;
 			}
 			req.upstream = value;
@@ -98,6 +98,7 @@ export function AddProjectDialog({ isOpen, onClose }: AddProjectDialogProps) {
 			isOpen={isOpen}
 			onClose={close}
 			title="New project"
+			titleClassName="font-display text-2xl"
 			containerClassName="mx-3 w-full max-w-xl"
 			className="w-full pixel-border bg-surface"
 		>
@@ -122,7 +123,7 @@ export function AddProjectDialog({ isOpen, onClose }: AddProjectDialogProps) {
 							placeholder="owner/repo"
 							value={repoUrl}
 							onChange={(event) => setRepoUrl(event.target.value)}
-							message="Access is checked on the server first."
+							message="Access is checked on the server before cloning."
 						/>
 					)}
 
@@ -133,45 +134,53 @@ export function AddProjectDialog({ isOpen, onClose }: AddProjectDialogProps) {
 							placeholder="/srv/repos/my-project"
 							value={path}
 							onChange={(event) => setPath(event.target.value)}
-							message="Absolute path to a directory on the server."
+							message="Absolute path to an existing directory on the server."
 						/>
 					)}
 
 					{source === "external" && (
 						<Input
 							name="upstream"
-							label="Upstream"
+							label="Upstream URL"
 							placeholder="http://127.0.0.1:9201"
 							value={upstream}
 							onChange={(event) => setUpstream(event.target.value)}
-							message="vishnu routes to it; it never starts or stops it."
+							message="Vishnu proxies requests to it without managing its lifecycle."
 						/>
 					)}
 				</div>
 
 				<Input
 					name="name"
-					label="Name (optional)"
+					label="Display name (optional)"
 					placeholder="Defaults to the repo slug or directory name"
 					value={name}
 					onChange={(event) => setName(event.target.value)}
 				/>
 
-				{fieldError && <p className="font-display text-sm text-danger-400">{fieldError}</p>}
-				{error && <p className="font-display text-sm text-danger-400">{error}</p>}
+				{(fieldError || error) && (
+					<p className="border border-danger-500/60 bg-danger-950/30 px-3 py-2 text-xs text-danger-300">
+						{fieldError ?? error}
+					</p>
+				)}
 
-				<div className="mt-1 flex justify-end gap-2">
+				<div className="mt-1 flex justify-end gap-2 border-t border-border pt-4">
 					<Button
 						variant="text"
 						type="button"
-						className="font-display"
+						className="font-display text-lg"
 						onClick={close}
 						disabled={create.isPending}
 					>
-						CANCEL
+						Cancel
 					</Button>
-					<Button type="submit" className="font-display" isLoading={create.isPending}>
-						CREATE
+					<Button
+						type="submit"
+						className="font-display text-lg tracking-[0.06em]"
+						icon={<Icon icon="ri:add-line" width={16} />}
+						isLoading={create.isPending}
+					>
+						Create project
 					</Button>
 				</div>
 			</form>
