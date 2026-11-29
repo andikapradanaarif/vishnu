@@ -3,8 +3,8 @@
 # Build context is the repository root (for .dockerignore + api/ sources).
 # api-only image — the SPA ships in the separate vishnu-web nginx image.
 # Pinned fork commit + its `git describe` version — bump both together.
-ARG CRUSH_REF=47de60267ddf225e5490834a52981041f88add08
-ARG CRUSH_VERSION=v0.104.0-fork-16-g47de60267
+ARG CRUSH_REF=f3f0c46cd077395377cab3b66f9b23da3d5bd2da
+ARG CRUSH_VERSION=v0.104.0-fork-17-gf3f0c46c
 
 FROM golang:1.26-alpine AS api
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
