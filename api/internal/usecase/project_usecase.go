@@ -30,6 +30,7 @@ type Cloner interface {
 	CheckAccess(ctx context.Context, url string) error
 	Clone(ctx context.Context, url, destDir string, onDone func(error)) error
 	AllocDir(slug string) (string, error)
+	RemoveCloneDir(destDir string) error
 }
 
 type Workspaces interface {
@@ -40,10 +41,12 @@ type Workspaces interface {
 }
 
 type ProjectUsecase struct {
-	projects   domain.ProjectRepository
-	proc       ProcessManager
-	cloner     Cloner
-	workspaces Workspaces
+	projects        domain.ProjectRepository
+	proc            ProcessManager
+	cloner          Cloner
+	workspaces      Workspaces
+	lifecycleCtx    context.Context
+	lifecycleCancel context.CancelFunc
 }
 
 func NewProjectUsecase(
@@ -52,12 +55,22 @@ func NewProjectUsecase(
 	cloner Cloner,
 	workspaces Workspaces,
 ) *ProjectUsecase {
+	lifecycleCtx, lifecycleCancel := context.WithCancel(context.Background())
 	return &ProjectUsecase{
-		projects:   projects,
-		proc:       proc,
-		cloner:     cloner,
-		workspaces: workspaces,
+		projects:        projects,
+		proc:            proc,
+		cloner:          cloner,
+		workspaces:      workspaces,
+		lifecycleCtx:    lifecycleCtx,
+		lifecycleCancel: lifecycleCancel,
 	}
+}
+
+// Shutdown stops long-running registry work that deliberately outlives
+// individual requests. In particular an in-flight git clone must not
+// finish orphaned after the row has been reconciled as interrupted.
+func (u *ProjectUsecase) Shutdown() {
+	u.lifecycleCancel()
 }
 
 type CreateResult struct {
@@ -279,19 +292,30 @@ func (u *ProjectUsecase) liveWorkspace(ctx context.Context, project domain.Proje
 
 // ReconcileInterruptedClones closes rows whose clone callback died with
 // the previous API process. The clone cannot be resumed or completed
-// retroactively with certainty, so make the row explicitly retryable
-// instead of leaving it in the cloning state forever.
+// retroactively with certainty, so make the row explicitly retryable,
+// then remove the clone-owned destination so a re-add does not silently
+// allocate a "-1" sibling beside a partial orphan.
 func (u *ProjectUsecase) ReconcileInterruptedClones(ctx context.Context) error {
 	projects, err := u.projects.List(ctx)
 	if err != nil {
 		return err
 	}
 	for _, project := range projects {
-		if project.Status != domain.ProjectStatusCloning {
+		if project.Status == domain.ProjectStatusCloning {
+			if err := u.projects.SetStatus(ctx, project.ID, domain.ProjectStatusError, "clone interrupted by an api restart — delete and re-add the project"); err != nil {
+				return err
+			}
+		}
+		// Clone failure normally removes the destination already. Sweeping
+		// error rows too closes the gap left by an interrupted cleanup or
+		// an orphan that managed to recreate its destination after exit.
+		if project.Status != domain.ProjectStatusCloning && project.Status != domain.ProjectStatusError {
 			continue
 		}
-		if err := u.projects.SetStatus(ctx, project.ID, domain.ProjectStatusError, "clone interrupted by an api restart — delete and re-add the project"); err != nil {
-			return err
+		if project.Path != nil && project.RepoURL != nil {
+			if err := u.cloner.RemoveCloneDir(*project.Path); err != nil {
+				slog.Warn("Failed to remove an interrupted clone directory", "project", project.ID, "path", *project.Path, "error", err)
+			}
 		}
 	}
 	return nil
@@ -331,7 +355,7 @@ func (u *ProjectUsecase) createClone(ctx context.Context, req dto.CreateProjectR
 
 	// The clone outlives the request that started it, so its result is
 	// written with a context of its own.
-	cloneCtx, cancel := context.WithCancel(context.Background())
+	cloneCtx, cancel := context.WithCancel(u.lifecycleCtx)
 	if err := u.cloner.Clone(cloneCtx, normalized, dir, func(err error) {
 		defer cancel()
 
@@ -444,10 +468,14 @@ func (u *ProjectUsecase) effectiveStatus(ctx context.Context, project domain.Pro
 	}
 	// External upstreams have no child process to inspect. Ensure is
 	// side-effect free for them — it records the registry upstream in the
-	// manager and probes it — so use it to seed runtime state after an API
-	// restart before reading the cached live status.
+	// manager and probes it — so use its verdict directly instead of
+	// paying for a second probe through LiveStatus.
 	if project.Mode == domain.ProjectModeExternal {
-		_, _ = u.proc.Ensure(ctx, project)
+		upstream, err := u.proc.Ensure(ctx, project)
+		if err == nil && upstream != "" {
+			return string(process.StatusUp)
+		}
+		return string(process.StatusDown)
 	}
 	return string(u.proc.LiveStatus(project.ID))
 }

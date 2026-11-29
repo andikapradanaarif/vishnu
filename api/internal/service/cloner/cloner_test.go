@@ -199,3 +199,24 @@ func git(t *testing.T, dir string, args ...string) {
 		t.Fatalf("git %v: %v: %s", args, err, out)
 	}
 }
+
+func TestRemoveCloneDirOnlyRemovesOwnedDestinations(t *testing.T) {
+	root := t.TempDir()
+	dest := filepath.Join(root, "repo")
+	if err := os.Mkdir(dest, 0o755); err != nil {
+		t.Fatalf("make dest: %v", err)
+	}
+	c := New(root)
+
+	if err := c.RemoveCloneDir(dest); err != nil {
+		t.Fatalf("remove owned clone dir: %v", err)
+	}
+	if _, err := os.Stat(dest); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dest still exists or stat failed: %v", err)
+	}
+	for _, path := range []string{root, filepath.Join(root, "..", "outside")} {
+		if err := c.RemoveCloneDir(path); err == nil {
+			t.Fatalf("remove %q outside the owned clone destinations must fail", path)
+		}
+	}
+}

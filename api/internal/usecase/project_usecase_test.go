@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -151,6 +152,7 @@ type fakeCloner struct {
 	accessErr error
 	dir       string
 	clonedURL string
+	removed   []string
 }
 
 func (f *fakeCloner) CheckAccess(context.Context, string) error {
@@ -168,6 +170,11 @@ func (f *fakeCloner) AllocDir(slug string) (string, error) {
 		return filepath.Join("/tmp", slug), nil
 	}
 	return f.dir, nil
+}
+
+func (f *fakeCloner) RemoveCloneDir(destDir string) error {
+	f.removed = append(f.removed, destDir)
+	return os.RemoveAll(destDir)
 }
 
 type fakeWorkspaces struct {
@@ -571,7 +578,7 @@ func TestExternalStatusFollowsReachability(t *testing.T) {
 		t.Fatalf("got status %q, want down for an unreachable external server", external.Project.Status)
 	}
 
-	proc.status = process.StatusUp
+	proc.upstream = "http://127.0.0.1:9119"
 	projects, err := usecase.List(context.Background())
 	if err != nil {
 		t.Fatalf("list: %v", err)
@@ -583,11 +590,18 @@ func TestExternalStatusFollowsReachability(t *testing.T) {
 
 func TestReconcileInterruptedClonesMarksOrphansRetryable(t *testing.T) {
 	repo := newFakeRepo()
+	cloneDir := filepath.Join(t.TempDir(), "clone")
+	if err := os.MkdirAll(cloneDir, 0o755); err != nil {
+		t.Fatalf("make clone dir: %v", err)
+	}
+	repoURL := "https://github.com/owner/clone"
 	cloning := &domain.Project{
-		ID:     uuid.NewString(),
-		Name:   "clone",
-		Mode:   domain.ProjectModeManaged,
-		Status: domain.ProjectStatusCloning,
+		ID:      uuid.NewString(),
+		Name:    "clone",
+		Path:    &cloneDir,
+		RepoURL: &repoURL,
+		Mode:    domain.ProjectModeManaged,
+		Status:  domain.ProjectStatusCloning,
 	}
 	ready := &domain.Project{
 		ID:     uuid.NewString(),
@@ -595,9 +609,23 @@ func TestReconcileInterruptedClonesMarksOrphansRetryable(t *testing.T) {
 		Mode:   domain.ProjectModeManaged,
 		Status: domain.ProjectStatusReady,
 	}
+	errorDir := filepath.Join(t.TempDir(), "error-clone")
+	if err := os.MkdirAll(errorDir, 0o755); err != nil {
+		t.Fatalf("make errored clone dir: %v", err)
+	}
+	errored := &domain.Project{
+		ID:      uuid.NewString(),
+		Name:    "errored-clone",
+		Path:    &errorDir,
+		RepoURL: &repoURL,
+		Mode:    domain.ProjectModeManaged,
+		Status:  domain.ProjectStatusError,
+	}
 	repo.projects[cloning.ID] = cloning
 	repo.projects[ready.ID] = ready
-	usecase := newUsecase(repo, &fakeProc{}, &fakeCloner{}, &fakeWorkspaces{})
+	repo.projects[errored.ID] = errored
+	cloner := &fakeCloner{}
+	usecase := newUsecase(repo, &fakeProc{}, cloner, &fakeWorkspaces{})
 
 	if err := usecase.ReconcileInterruptedClones(context.Background()); err != nil {
 		t.Fatalf("reconcile clones: %v", err)
@@ -607,6 +635,14 @@ func TestReconcileInterruptedClonesMarksOrphansRetryable(t *testing.T) {
 	}
 	if repo.projects[cloning.ID].Error == nil {
 		t.Fatal("orphaned clone must carry an actionable error message")
+	}
+	if len(cloner.removed) != 2 {
+		t.Fatalf("got removed dirs %v, want both clone destinations", cloner.removed)
+	}
+	for _, dir := range []string{cloneDir, errorDir} {
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("clone directory %s still exists or stat failed: %v", dir, err)
+		}
 	}
 	if got := repo.projects[ready.ID].Status; got != domain.ProjectStatusReady {
 		t.Fatalf("ready project changed to %q", got)

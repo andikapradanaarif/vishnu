@@ -112,6 +112,28 @@ func (c *Cloner) Clone(ctx context.Context, url, destDir string, onDone func(err
 	return nil
 }
 
+// RemoveCloneDir removes a clone destination owned by this cloner. The
+// guard matters because project rows are the input: cleanup must never be
+// able to delete an arbitrary linked project path or the projects root.
+func (c *Cloner) RemoveCloneDir(destDir string) error {
+	root, err := filepath.Abs(c.dir)
+	if err != nil {
+		return fmt.Errorf("resolve projects directory: %w", err)
+	}
+	dest, err := filepath.Abs(destDir)
+	if err != nil {
+		return fmt.Errorf("resolve clone directory %s: %w", destDir, err)
+	}
+	prefix := root + string(os.PathSeparator)
+	if dest == root || !strings.HasPrefix(dest, prefix) {
+		return fmt.Errorf("clone directory %s is outside %s", destDir, root)
+	}
+	if err := os.RemoveAll(dest); err != nil {
+		return fmt.Errorf("remove interrupted clone directory %s: %w", dest, err)
+	}
+	return nil
+}
+
 func (c *Cloner) AllocDir(slug string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

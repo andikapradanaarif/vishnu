@@ -146,7 +146,11 @@ func (m *Manager) Ensure(ctx context.Context, project domain.Project) (string, e
 		if m.fresh(e) {
 			return upstream, nil
 		}
+		if m.recentlyChecked(e) {
+			return "", fmt.Errorf("%w: %s", ErrUnreachable, upstream)
+		}
 		if !m.healthy(ctx, upstream) {
+			m.markUnhealthy(e)
 			return "", fmt.Errorf("%w: %s", ErrUnreachable, upstream)
 		}
 		m.markHealthy(e)
@@ -246,10 +250,14 @@ func (m *Manager) LiveStatus(id string) Status {
 		if m.fresh(e) {
 			return StatusUp
 		}
+		if m.recentlyChecked(e) {
+			return StatusDown
+		}
 		if m.healthy(context.Background(), e.upstream) {
 			m.markHealthy(e)
 			return StatusUp
 		}
+		m.markUnhealthy(e)
 		return StatusDown
 	}
 
@@ -353,11 +361,20 @@ func (m *Manager) waitHealthy(ctx context.Context, e *entry) error {
 }
 
 func (m *Manager) fresh(e *entry) bool {
-	return e.healthy && time.Since(e.checked) < m.opts.HealthCacheTTL
+	return e.healthy && m.recentlyChecked(e)
+}
+
+func (m *Manager) recentlyChecked(e *entry) bool {
+	return !e.checked.IsZero() && time.Since(e.checked) < m.opts.HealthCacheTTL
 }
 
 func (m *Manager) markHealthy(e *entry) {
 	e.healthy = true
+	e.checked = time.Now()
+}
+
+func (m *Manager) markUnhealthy(e *entry) {
+	e.healthy = false
 	e.checked = time.Now()
 }
 

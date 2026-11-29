@@ -132,6 +132,8 @@ func main() {
 	defer cancel()
 	_ = app.ShutdownWithContext(shutdown)
 
+	projects.Shutdown()
+
 	// Children get a window of their own: the app shutdown above may have
 	// spent most of its deadline waiting on in-flight requests.
 	stop, cancelStop := context.WithTimeout(context.Background(), 10*time.Second)

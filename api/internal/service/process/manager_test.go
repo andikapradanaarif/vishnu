@@ -159,6 +159,38 @@ func TestEnsureExternalFailsWhenUnreachable(t *testing.T) {
 	}
 }
 
+func TestEnsureExternalNegativeCachesAFailedProbe(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	manager := NewManager(Options{HealthCacheTTL: time.Minute})
+	upstream := server.URL
+	project := domain.Project{
+		ID:       "downstream",
+		Name:     "downstream",
+		Mode:     domain.ProjectModeExternal,
+		Upstream: &upstream,
+		Status:   domain.ProjectStatusReady,
+	}
+
+	if _, err := manager.Ensure(context.Background(), project); !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("expected ErrUnreachable, got %v", err)
+	}
+	if _, err := manager.Ensure(context.Background(), project); !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("expected cached ErrUnreachable, got %v", err)
+	}
+	if status := manager.LiveStatus(project.ID); status != StatusDown {
+		t.Fatalf("got status %q, want down", status)
+	}
+	if requests != 1 {
+		t.Fatalf("got %d health probes, want the failure negative-cached after one", requests)
+	}
+}
+
 func TestEnsureRejectsAProjectWithoutAPort(t *testing.T) {
 	manager := NewManager(Options{})
 	project := domain.Project{ID: "noport", Name: "noport", Mode: domain.ProjectModeManaged}
