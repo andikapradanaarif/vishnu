@@ -118,13 +118,16 @@ func TestCrushChildEnvAllowlistDropsControlPlaneSecrets(t *testing.T) {
 		"HOME=/home/vishnu",
 		"SSH_AUTH_SOCK=/tmp/agent.sock",
 		"LC_ALL=C.UTF-8",
-		"CRUSH_OPENAI_API_KEY=provider-key",
+		"OPENAI_API_KEY=provider-key",
 		"GIT_SSH_COMMAND=ssh -i /key",
 		"HTTPS_PROXY=http://proxy:3128",
 	} {
 		if countEnvValue(env, want) != 1 {
 			t.Fatalf("child environment missing %q: %v", want, env)
 		}
+	}
+	if countEnvValue(env, "CRUSH_OPENAI_API_KEY=provider-key") != 0 {
+		t.Fatalf("prefixed provider credential was not mapped away: %v", env)
 	}
 }
 

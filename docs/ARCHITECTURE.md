@@ -93,7 +93,7 @@ that spawned it.
 - Per-child ring buffer keeps the last `LogLines` (1000) log lines.
 - `StopTimeout` 5s SIGTERM → SIGKILL on shutdown.
 - Children receive an allowlisted environment — basic locale/user/temp/
-  proxy/git/network variables plus `CRUSH_*` — never the API process's
+  proxy/git/network variables plus `CRUSH_*` (`CRUSH_<PROVIDER>_API_KEY` is mapped to the unprefixed provider variable crush expects) — never the API process's
   `DB_*`, `BREVO_*`, or `VISHNU_*` control-plane configuration. This
   keeps `/shell env`, repository build hooks, and prompt-injected shell
   commands from reading control-plane secrets.

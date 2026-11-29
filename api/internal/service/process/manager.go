@@ -509,7 +509,8 @@ var crushChildEnvExact = map[string]bool{
 // and its subprocesses need. In particular the control plane's DB_*, BREVO_*
 // and VISHNU_* secrets must never become visible to `/shell env`, repository
 // build hooks, or a prompt-injected agent. CRUSH_* remains allowed because
-// that is the supported way to pass provider credentials to the engine.
+// that is the supported way to pass engine options and explicitly designated
+// provider credentials to the engine.
 func crushChildEnvKey(key string) bool {
 	if crushChildEnvExact[key] {
 		return true
@@ -529,11 +530,18 @@ func crushChildEnvKey(key string) bool {
 func crushChildEnv(base []string, headless bool, detachGraceSeconds int) []string {
 	env := make([]string, 0, len(base)+2)
 	for _, kv := range base {
-		key, _, _ := strings.Cut(kv, "=")
+		key, value, _ := strings.Cut(kv, "=")
 		if !crushChildEnvKey(key) ||
 			key == "CRUSH_SPAWNED_SERVER" ||
 			key == "CRUSH_SERVER_DETACH_GRACE" {
 			continue
+		}
+		// Provider credentials are prefixed in vishnu's environment so the
+		// API itself never consumes them. Crush expects the provider's
+		// conventional unprefixed name, so map CRUSH_OPENAI_API_KEY ->
+		// OPENAI_API_KEY (and likewise for other providers) at the boundary.
+		if strings.HasPrefix(key, "CRUSH_") && strings.HasSuffix(key, "_API_KEY") {
+			kv = strings.TrimPrefix(key, "CRUSH_") + "=" + value
 		}
 		env = append(env, kv)
 	}
