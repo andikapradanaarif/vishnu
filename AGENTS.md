@@ -68,7 +68,9 @@ destination, default `$VISHNU_DATA_DIR/projects`), `VISHNU_CRUSH_BIN`,
 lifecycle instead of idle/workspace reaping),
 `BREVO_{API_KEY,API_URL,FROM_EMAIL,FROM_NAME}` (sign-in codes; when
 unconfigured the code is logged in development so local sign-in still
-works, while production refuses to boot).
+works, while production refuses to boot). Crush children receive only an
+allowlisted environment (`PATH`/`HOME`/locale/git/proxy/`CRUSH_*` etc.),
+never the API's `DB_*`, `BREVO_*`, or `VISHNU_*` control-plane secrets.
 
 Crush children need provider credentials or agent init 500s: compose
 mounts `~/.config/crush` + `~/.local/share/crush` (VISHNU_CRUSH_*_DIR,
@@ -80,8 +82,9 @@ models are auto-selected).
 
 Sign-in is an email address plus a one-time code — no passwords to store
 or reset. `POST /api/auth/request-otp` answers 200 for known and unknown
-addresses alike, so it cannot be used to enumerate who is allowed in; the
-code is emailed via Brevo, expires in 10 minutes, tolerates 5 wrong
+addresses alike, so it cannot be used to enumerate who is allowed in;
+fixed-window IP/global throttles silently skip excess delivery attempts.
+The code is emailed via Brevo, expires in 10 minutes, tolerates 5 wrong
 attempts, and is single-use. `POST /api/auth/verify` sets `vishnu_session`
 (HttpOnly, `SameSite=Lax`, `Secure` over https), `POST /api/auth/logout`
 revokes it, `GET /api/auth/me` returns the user. The middleware gates

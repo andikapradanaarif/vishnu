@@ -49,7 +49,7 @@ wire shapes. Wiring lives in `cmd/server/main.go`.
 | Route | Handler | Notes |
 | --- | --- | --- |
 | `GET /healthz` | inline | liveness — used by compose healthchecks and `deploy.sh` |
-| `POST /api/auth/request-otp` | `auth_handler` | always 200 — no email enumeration; mails a 10-min, 5-try, single-use code via Brevo (logs it when unconfigured in development; production refuses to boot without Brevo) |
+| `POST /api/auth/request-otp` | `auth_handler` | always 200 — no email enumeration; fixed-window abuse limits (10/min/IP, 60/min/global) silently skip delivery; mails a 10-min, 5-try, single-use code via Brevo (logs it when unconfigured in development; production refuses to boot without Brevo) |
 | `POST /api/auth/verify` | `auth_handler` | sets `vishnu_session` cookie (HttpOnly, SameSite=Lax, Secure when the trusted proxy scheme is https) |
 | `POST /api/auth/logout` | `auth_handler` | revokes the session row |
 | `GET /api/auth/me` | `auth_handler` | current user |
@@ -72,7 +72,7 @@ it cannot leak onto unrelated `/p…` paths.
 
 | Mode | Fields | Behaviour |
 | --- | --- | --- |
-| `github` | `repo_url`, `name?` | `git ls-remote` access check → async clone into `VISHNU_PROJECTS_DIR` → status `cloning` → `ready`/`error` |
+| `github` | `repo_url`, `name?` | `git ls-remote` access check → async clone into `VISHNU_PROJECTS_DIR` → status `cloning` → `ready`/`error`; API shutdown cancels in-flight clones; startup reconciles interrupted clones to `error` and removes clone-owned partial destinations |
 | `local` | `name`, `path` | `os.Stat`-validated directory, registered ready |
 | `remote` | `name`, `upstream` | external crush server — routed, never spawned/stopped |
 
@@ -87,9 +87,16 @@ that spawned it.
   for `/healthz` before answering.
 - Ports allocated upward from `VISHNU_PORT_START` (9201) skipping
   reserved/in-use ports; uniqueness also enforced by a DB constraint.
-- Health results cached `HealthCacheTTL` (3s) to keep hot paths cheap.
+- Health results cached `HealthCacheTTL` (3s) to keep hot paths cheap;
+  failed external probes are negative-cached for the same window, so an
+  unreachable remote project does not multiply list latency.
 - Per-child ring buffer keeps the last `LogLines` (1000) log lines.
 - `StopTimeout` 5s SIGTERM → SIGKILL on shutdown.
+- Children receive an allowlisted environment — basic locale/user/temp/
+  proxy/git/network variables plus `CRUSH_*` — never the API process's
+  `DB_*`, `BREVO_*`, or `VISHNU_*` control-plane configuration. This
+  keeps `/shell env`, repository build hooks, and prompt-injected shell
+  commands from reading control-plane secrets.
 - Children are launched with `CRUSH_SPAWNED_SERVER=1` by default.
   Crush v0.104 treats a directly started `crush server` as explicit
   infrastructure — no idle exit, no workspace auto-close, no
@@ -363,7 +370,9 @@ Compose-level (`api/deploy/.env`): `VISHNU_HOST_PORT` (web publish),
   remote access via SSH tunnel, Tailscale, or an external TLS proxy.
 - `EventSource` can't send headers → project routing and `client_id`
   live in the URL; auth rides on the HttpOnly cookie.
-- OTP flow can't enumerate users (uniform 200s); cookies go `Secure`
+- OTP flow can't enumerate users (uniform 200s); request-otp also has
+  in-memory fixed-window IP/global abuse limits that preserve the same
+  response shape. Cookies go `Secure`
   when the trusted proxy-reported scheme is https. nginx forwards the
   edge proxy's `X-Forwarded-Proto`, and Fiber trusts forwarded headers
   only from loopback/private proxy addresses.
