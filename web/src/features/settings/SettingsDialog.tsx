@@ -77,9 +77,9 @@ export function SettingsDialog({
 			<section className="mt-5 border-t-2 border-border pt-4">
 				<h3 className="font-display text-lg text-on-surface">Permissions</h3>
 				<p className="mt-1 text-xs text-on-surface-muted">
-					When skip is on, crush auto-allows tool permission requests instead of showing a decision
-					card. This default is stored with the project, so it survives closing the tab and the
-					agent server restarting.
+					When skip is on, crush auto-allows tool permission requests — including dangerous commands
+					— instead of showing a decision card. This default is stored with the project, so it
+					survives closing the tab and the agent server restarting.
 				</p>
 				<div className="mt-3 flex items-center justify-between gap-3">
 					<label
@@ -96,7 +96,7 @@ export function SettingsDialog({
 				</div>
 				<p className="mt-1 font-display text-xs text-on-surface-muted">
 					{workspaceSkip
-						? "On — tool permissions are auto-allowed."
+						? "On — tool permissions, including dangerous commands, are auto-allowed."
 						: "Off — each tool permission shows a decision card."}
 				</p>
 

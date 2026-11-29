@@ -68,12 +68,12 @@ export class PermissionsClient {
 
 	/**
 	 * POST `/workspaces/{id}/permissions/mode` — toggle auto-allow.
-	 * Maps the legacy bool onto the mode enum (yolo ⇄ normal); the
-	 * fork's `sysadmin` mode is settable only through crush itself.
+	 * The legacy bool means approve everything, so true maps to sysadmin;
+	 * yolo still refuses dangerous commands since crush v0.101.
 	 */
 	setSkip(workspaceId: string, skip: boolean): Promise<void> {
 		return this.api.post<void>(buildPath(v1WorkspacePermissionsMode, { id: workspaceId }), {
-			mode: skip ? "yolo" : "normal",
+			mode: skip ? "sysadmin" : "normal",
 		} satisfies PermissionSetModeRequest);
 	}
 

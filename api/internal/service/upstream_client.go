@@ -102,13 +102,15 @@ func (c *CrushClient) SetMainAgent(ctx context.Context, upstream, workspaceID, a
 
 // SetPermissionSkip applies the project's persisted auto-approve
 // default to a live workspace — v0.99.1 replaced the workspace-level
-// skip bool with a permission mode (yolo ⇄ normal), so the persisted
-// bool maps onto it. Crush keeps the mode in memory only, so every
-// freshly ensured workspace starts at "normal" and needs it replayed.
+// skip bool with a permission mode. The boolean historically means
+// approve everything, so true maps to sysadmin rather than yolo: since
+// crush v0.101 yolo still refuses dangerous commands. Crush keeps the
+// mode in memory only, so every freshly ensured workspace starts at
+// "normal" and needs it replayed.
 func (c *CrushClient) SetPermissionSkip(ctx context.Context, upstream, workspaceID string, skip bool) error {
 	mode := "normal"
 	if skip {
-		mode = "yolo"
+		mode = "sysadmin"
 	}
 	path := "/v1/workspaces/" + workspaceID + "/permissions/mode"
 	return c.call(ctx, c.client, upstream, http.MethodPost, path, map[string]string{"mode": mode}, nil)
