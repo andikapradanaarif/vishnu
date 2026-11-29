@@ -1,6 +1,7 @@
 package migrator
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -33,6 +34,10 @@ func (r *Runner) EnsureTable() error {
 }
 
 func (r *Runner) Up() error {
+	return r.withAdvisoryLock(context.Background(), r.up)
+}
+
+func (r *Runner) up() error {
 	for _, m := range migration.MigrationOrder {
 		applied, err := r.isApplied(m)
 		if err != nil {
@@ -64,6 +69,10 @@ func (r *Runner) Up() error {
 }
 
 func (r *Runner) Down() error {
+	return r.withAdvisoryLock(context.Background(), r.down)
+}
+
+func (r *Runner) down() error {
 	last, err := r.lastApplied()
 	if err != nil {
 		return fmt.Errorf("get last applied migration: %w", err)
@@ -141,6 +150,35 @@ func (r *Runner) appliedSet() (map[string]bool, error) {
 		set[n] = true
 	}
 	return set, nil
+}
+
+// migrationLockKey is a stable application-scoped Postgres advisory lock key.
+// It prevents two simultaneously booting API instances from interleaving DDL
+// or migrations-table writes. Session-level locks still release if a holder
+// crashes, so a failed migration cannot deadlock future boots.
+const migrationLockKey int64 = 731205804997
+
+func (r *Runner) withAdvisoryLock(ctx context.Context, fn func() error) error {
+	sqlDB, err := r.db.DB()
+	if err != nil {
+		return fmt.Errorf("open migration database handle: %w", err)
+	}
+	conn, err := sqlDB.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("pin migration lock connection: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock($1)", migrationLockKey); err != nil {
+		return fmt.Errorf("acquire migration lock: %w", err)
+	}
+	defer func() {
+		if _, err := conn.ExecContext(context.Background(), "SELECT pg_advisory_unlock($1)", migrationLockKey); err != nil {
+			slog.Warn("Failed to release the migration advisory lock", "error", err)
+		}
+	}()
+
+	return fn()
 }
 
 func (r *Runner) execInTx(fn func(tx *gorm.DB) error) error {
