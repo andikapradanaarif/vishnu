@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Icon } from "@iconify/react";
 import { Dialog } from "@vishnu/ui-component/dialog";
 import { Switch } from "@vishnu/ui-component";
@@ -71,6 +72,7 @@ export function SettingsDialog({
 				</p>
 				<div className="mt-3.5 flex flex-col gap-3">
 					<AgentModelControls
+						size="sm"
 						pid={pid}
 						wid={wid}
 						showLabels
@@ -166,6 +168,7 @@ function SkillsSection({ wid }: { wid: string }) {
 	const config = useConfig(wid);
 	const setDisabled = useSetSkillDisabled(wid);
 	const setConfigDisabled = useSetSkillConfigDisabled(wid);
+	const [expanded, setExpanded] = useState(false);
 
 	const configDisabled = new Set(config.data?.options?.disabled_skills ?? []);
 	const repoDisabled = new Set(disabled.data ?? []);
@@ -192,8 +195,8 @@ function SkillsSection({ wid }: { wid: string }) {
 			<p className="mt-1.5 text-xs leading-relaxed text-on-surface-muted">
 				Skills visible to the agent in this repository. The switch overrides this project only.
 			</p>
-			<div className="mt-3.5 flex max-h-64 flex-col gap-2 overflow-y-auto pr-0.5">
-				{[...byName.entries()].map(([name, { info }]) => {
+			<div className="mt-3.5 flex flex-col gap-2">
+				{[...byName.entries()].slice(0, expanded ? undefined : 4).map(([name, { info }]) => {
 					const globallyOff = configDisabled.has(name);
 					const repoOn = !repoDisabled.has(name) && (!globallyOff || repoEnabled.has(name));
 					return (
@@ -235,6 +238,15 @@ function SkillsSection({ wid }: { wid: string }) {
 					);
 				})}
 			</div>
+			{byName.size > 4 && (
+				<button
+					type="button"
+					onClick={() => setExpanded((value) => !value)}
+					className="mt-2 self-start text-xs text-primary-400 underline decoration-dotted underline-offset-2 hover:text-primary-300"
+				>
+					{expanded ? "Collapse skills" : `Show all ${byName.size} skills`}
+				</button>
+			)}
 			{error && <p className="mt-2 text-xs text-danger-400">{errorLabel(error)}</p>}
 		</section>
 	);
