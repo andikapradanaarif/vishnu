@@ -1,16 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-	agentClient,
-	authClient,
-	configClient,
-	permissionsClient,
-	projectsClient,
-	questionsClient,
-	serverClient,
-	sessionsClient,
-	skillsClient,
-	workspacesClient,
-} from "@/services/api";
+import { authClient, projectsClient } from "@/services/api";
+import { useCrushClients } from "@/hooks/useCrushClients";
 import { pendingStore } from "@/services/pendingStore";
 import type {
 	AgentMessage,
@@ -128,70 +118,81 @@ export function useProjectWorkspace(projectId: string | undefined) {
 // ---------- Crush queries ----------
 
 export function useWorkspaces() {
-	return useQuery({ queryKey: queryKeys.workspaces, queryFn: () => workspacesClient.list() });
+	const clients = useCrushClients();
+	return useQuery({
+		queryKey: queryKeys.workspaces,
+		queryFn: () => clients.workspacesClient.list(),
+	});
 }
 
 export function useSessions(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useQuery({
 		queryKey: queryKeys.sessions(wid ?? ""),
-		queryFn: () => sessionsClient.list(wid!),
+		queryFn: () => clients.sessionsClient.list(wid!),
 		enabled: !!wid,
 		refetchInterval: 30_000,
 	});
 }
 
 export function useMessages(wid: string | undefined, sid: string | undefined) {
+	const clients = useCrushClients();
 	return useQuery({
 		queryKey: queryKeys.messages(wid ?? "", sid ?? ""),
-		queryFn: ({ signal }) => sessionsClient.messages(wid!, sid!, signal),
+		queryFn: ({ signal }) => clients.sessionsClient.messages(wid!, sid!, signal),
 		enabled: !!wid && !!sid,
 		gcTime: 0,
 	});
 }
 
 export function useAgentInfo(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useQuery({
 		queryKey: queryKeys.agent(wid ?? ""),
-		queryFn: () => agentClient.info(wid!),
+		queryFn: () => clients.agentClient.info(wid!),
 		enabled: !!wid,
 	});
 }
 
 export function useProviders(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useQuery({
 		queryKey: queryKeys.providers(wid ?? ""),
-		queryFn: () => configClient.providers(wid!),
+		queryFn: () => clients.configClient.providers(wid!),
 		enabled: !!wid,
 	});
 }
 
 export function useConfig(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useQuery({
 		queryKey: queryKeys.config(wid ?? ""),
-		queryFn: () => configClient.get(wid!),
+		queryFn: () => clients.configClient.get(wid!),
 		enabled: !!wid,
 	});
 }
 
 /** `GET /workspaces/{id}/skills` — the skills currently visible to the agent. */
 export function useSkills(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useQuery({
 		queryKey: queryKeys.skills(wid ?? ""),
-		queryFn: () => skillsClient.list(wid!),
+		queryFn: () => clients.skillsClient.list(wid!),
 		enabled: !!wid,
 	});
 }
 
 /** Repo-scoped skill overrides — names, not full SkillInfo records. */
 export function useSkillRepoToggles(wid: string | undefined) {
+	const clients = useCrushClients();
 	const disabled = useQuery({
 		queryKey: queryKeys.skillsDisabled(wid ?? ""),
-		queryFn: () => skillsClient.disabled(wid!),
+		queryFn: () => clients.skillsClient.disabled(wid!),
 		enabled: !!wid,
 	});
 	const enabled = useQuery({
 		queryKey: queryKeys.skillsEnabled(wid ?? ""),
-		queryFn: () => skillsClient.enabled(wid!),
+		queryFn: () => clients.skillsClient.enabled(wid!),
 		enabled: !!wid,
 	});
 	return { disabled, enabled };
@@ -204,10 +205,11 @@ export function useSkillRepoToggles(wid: string | undefined) {
  * repo disable.
  */
 export function useSetSkillDisabled(wid: string | undefined) {
+	const clients = useCrushClients();
 	const qc = useQueryClient();
 	return useMutation<void, Error, { name: string; disabled: boolean }>({
 		mutationKey: ["skills", "set-disabled"],
-		mutationFn: ({ name, disabled }) => skillsClient.setDisabled(wid!, name, disabled),
+		mutationFn: ({ name, disabled }) => clients.skillsClient.setDisabled(wid!, name, disabled),
 		onSettled: () => {
 			qc.invalidateQueries({ queryKey: queryKeys.skills(wid!) });
 			qc.invalidateQueries({ queryKey: queryKeys.skillsDisabled(wid!) });
@@ -221,10 +223,12 @@ export function useSetSkillDisabled(wid: string | undefined) {
  * global config (`options.disabled_skills`), affecting every repo.
  */
 export function useSetSkillConfigDisabled(wid: string | undefined) {
+	const clients = useCrushClients();
 	const qc = useQueryClient();
 	return useMutation<void, Error, { name: string; disabled: boolean }>({
 		mutationKey: ["skills", "set-config-disabled"],
-		mutationFn: ({ name, disabled }) => skillsClient.setConfigDisabled(wid!, name, disabled),
+		mutationFn: ({ name, disabled }) =>
+			clients.skillsClient.setConfigDisabled(wid!, name, disabled),
 		onSettled: () => {
 			qc.invalidateQueries({ queryKey: queryKeys.skills(wid!) });
 			qc.invalidateQueries({ queryKey: queryKeys.skillsDisabled(wid!) });
@@ -235,17 +239,19 @@ export function useSetSkillConfigDisabled(wid: string | undefined) {
 }
 
 export function usePermissionsSkip(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useQuery({
 		queryKey: queryKeys.permissionsSkip(wid ?? ""),
-		queryFn: () => permissionsClient.getSkip(wid!),
+		queryFn: () => clients.permissionsClient.getSkip(wid!),
 		enabled: !!wid,
 	});
 }
 
 export function useNeedsInit(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useQuery({
 		queryKey: queryKeys.needsInit(wid ?? ""),
-		queryFn: () => workspacesClient.needsInit(wid!),
+		queryFn: () => clients.workspacesClient.needsInit(wid!),
 		enabled: !!wid,
 	});
 }
@@ -255,9 +261,10 @@ export function useNeedsInit(wid: string | undefined) {
  * Project-scoped, not workspace-scoped, so the key carries the pid.
  */
 export function useCrushVersion(pid: string | undefined) {
+	const clients = useCrushClients();
 	return useQuery({
 		queryKey: queryKeys.crushVersion(pid ?? ""),
-		queryFn: () => serverClient.version(),
+		queryFn: () => clients.serverClient.version(),
 		enabled: !!pid,
 		staleTime: 60_000,
 	});
@@ -266,44 +273,49 @@ export function useCrushVersion(pid: string | undefined) {
 // ---------- Mutations ----------
 
 export function useCreateSession(wid: string | undefined) {
+	const clients = useCrushClients();
 	const qc = useQueryClient();
 	return useMutation({
 		mutationKey: ["sessions", "create"],
-		mutationFn: (title?: string) => sessionsClient.create(wid!, title),
+		mutationFn: (title?: string) => clients.sessionsClient.create(wid!, title),
 		onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.sessions(wid!) }),
 	});
 }
 
 export function useDeleteSession(wid: string | undefined) {
+	const clients = useCrushClients();
 	const qc = useQueryClient();
 	return useMutation({
 		mutationKey: ["sessions", "delete"],
-		mutationFn: (sid: string) => sessionsClient.delete(wid!, sid),
+		mutationFn: (sid: string) => clients.sessionsClient.delete(wid!, sid),
 		onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.sessions(wid!) }),
 	});
 }
 
 export function useSendPrompt(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useMutation({
 		mutationKey: ["agent", "send"],
-		mutationFn: (msg: AgentMessage) => agentClient.sendPrompt(wid!, msg),
+		mutationFn: (msg: AgentMessage) => clients.agentClient.sendPrompt(wid!, msg),
 		onSuccess: (_d, msg) => pendingStore.setBusy(msg.session_id, true),
 	});
 }
 
 export function useCancelRun(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useMutation({
 		mutationKey: ["agent", "cancel"],
-		mutationFn: (sid: string) => agentClient.cancelRun(wid!, sid),
+		mutationFn: (sid: string) => clients.agentClient.cancelRun(wid!, sid),
 		onSuccess: (_d, sid) => pendingStore.setBusy(sid, false),
 	});
 }
 
 export function useSetMainAgent(wid: string | undefined) {
+	const clients = useCrushClients();
 	const qc = useQueryClient();
 	return useMutation({
 		mutationKey: ["agent", "set-main"],
-		mutationFn: (agentId: string) => agentClient.setMain(wid!, agentId),
+		mutationFn: (agentId: string) => clients.agentClient.setMain(wid!, agentId),
 		onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.agent(wid!) }),
 	});
 }
@@ -329,6 +341,7 @@ export function useSetProjectAgent(wid: string | undefined) {
 }
 
 export function useGrantPermission(wid: string | undefined) {
+	const clients = useCrushClients();
 	const qc = useQueryClient();
 	return useMutation<
 		ResolvedResponse,
@@ -336,7 +349,8 @@ export function useGrantPermission(wid: string | undefined) {
 		{ permission: PermissionRequest; action: PermissionAction }
 	>({
 		mutationKey: ["permissions", "grant"],
-		mutationFn: ({ permission, action }) => permissionsClient.grant(wid!, permission, action),
+		mutationFn: ({ permission, action }) =>
+			clients.permissionsClient.grant(wid!, permission, action),
 		onSuccess: (d, { permission }) => {
 			pendingStore.removePermission(permission.tool_call_id);
 			// resolved:false means the waiter was already gone — the run
@@ -352,30 +366,33 @@ export function useGrantPermission(wid: string | undefined) {
 }
 
 export function useAnswerQuestions(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useMutation<ResolvedResponse, Error, QuestionAnswer>({
 		mutationKey: ["questions", "answer"],
-		mutationFn: (answer) => questionsClient.answer(wid!, answer),
+		mutationFn: (answer) => clients.questionsClient.answer(wid!, answer),
 		onSuccess: (_d, answer) => pendingStore.removeQuestion(answer.batch_request_id),
 	});
 }
 
 export function useCancelQuestions(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useMutation<ResolvedResponse, Error, string>({
 		mutationKey: ["questions", "cancel"],
-		mutationFn: (batchId) => questionsClient.cancel(wid!, batchId),
+		mutationFn: (batchId) => clients.questionsClient.cancel(wid!, batchId),
 		onSuccess: (_d, batchId) => pendingStore.removeQuestion(batchId),
 	});
 }
 
 export function useSetModel(wid: string | undefined) {
+	const clients = useCrushClients();
 	const qc = useQueryClient();
 	return useMutation<void, Error, { modelType: SelectedModelType; model: SelectedModel }, unknown>({
 		mutationKey: ["config", "set-model"],
 		mutationFn: async ({ modelType, model }) => {
-			await configClient.setModel(wid!, modelType, model);
+			await clients.configClient.setModel(wid!, modelType, model);
 			// config/model only persists the selection — the coordinator's
 			// live model (what GET /agent reports) is rebuilt by agent/update.
-			await agentClient.updateModel(wid!);
+			await clients.agentClient.updateModel(wid!);
 		},
 		onSettled: () => {
 			qc.invalidateQueries({ queryKey: queryKeys.agent(wid!) });
@@ -390,10 +407,11 @@ export function useSetModel(wid: string | undefined) {
  * follows the workspace default again. Applies to the next run.
  */
 export function useSetSessionModel(wid: string | undefined, sid: string | undefined) {
+	const clients = useCrushClients();
 	const qc = useQueryClient();
 	return useMutation({
 		mutationKey: ["sessions", "set-model"],
-		mutationFn: (model: SelectedModel | null) => sessionsClient.setModel(wid!, sid!, model),
+		mutationFn: (model: SelectedModel | null) => clients.sessionsClient.setModel(wid!, sid!, model),
 		onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.sessions(wid!) }),
 	});
 }
@@ -404,17 +422,18 @@ export function useSetSessionModel(wid: string | undefined, sid: string | undefi
  * run under, so the caller passes the current session.
  */
 export function useInitProject(wid: string | undefined) {
+	const clients = useCrushClients();
 	const qc = useQueryClient();
 	return useMutation({
 		mutationKey: ["project", "init"],
 		mutationFn: async (sid: string) => {
-			const { prompt } = await workspacesClient.initPrompt(wid!);
-			await agentClient.sendPrompt(wid!, {
+			const { prompt } = await clients.workspacesClient.initPrompt(wid!);
+			await clients.agentClient.sendPrompt(wid!, {
 				session_id: sid,
 				prompt,
 				run_id: crypto.randomUUID(),
 			});
-			await workspacesClient.markInitialized(wid!);
+			await clients.workspacesClient.markInitialized(wid!);
 			return sid;
 		},
 		onSuccess: (sid) => {
@@ -426,14 +445,16 @@ export function useInitProject(wid: string | undefined) {
 
 /** `/summarize` — compact the current session. */
 export function useSummarize(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useMutation({
 		mutationKey: ["agent", "summarize"],
-		mutationFn: (sid: string) => agentClient.summarize(wid!, sid),
+		mutationFn: (sid: string) => clients.agentClient.summarize(wid!, sid),
 	});
 }
 
 /** `/shell <cmd>` — run a shell command in the workspace. */
 export function useRunShell(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useMutation({
 		mutationKey: ["agent", "shell"],
 		mutationFn: ({
@@ -444,23 +465,25 @@ export function useRunShell(wid: string | undefined) {
 			sid: string;
 			command: string;
 			isFirstMessage?: boolean;
-		}) => agentClient.runShell(wid!, sid, command, isFirstMessage),
+		}) => clients.agentClient.runShell(wid!, sid, command, isFirstMessage),
 	});
 }
 
 /** `/clear` — drop queued prompts for the session. */
 export function useClearPrompts(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useMutation({
 		mutationKey: ["agent", "clear-prompts"],
-		mutationFn: (sid: string) => agentClient.clearPrompts(wid!, sid),
+		mutationFn: (sid: string) => clients.agentClient.clearPrompts(wid!, sid),
 	});
 }
 
 export function useSetPermissionsSkip(wid: string | undefined) {
+	const clients = useCrushClients();
 	const qc = useQueryClient();
 	return useMutation({
 		mutationKey: ["permissions", "skip"],
-		mutationFn: (skip: boolean) => permissionsClient.setSkip(wid!, skip),
+		mutationFn: (skip: boolean) => clients.permissionsClient.setSkip(wid!, skip),
 		onMutate: async (skip) => {
 			await qc.cancelQueries({ queryKey: queryKeys.permissionsSkip(wid!) });
 			const previous = qc.getQueryData<{ skip: boolean }>(queryKeys.permissionsSkip(wid!));
@@ -499,9 +522,10 @@ export function useSetProjectPermissionsSkip(wid: string | undefined) {
 
 /** Report the session this tab is viewing (scopes prompt delivery). */
 export function useReportCurrentSession(wid: string | undefined) {
+	const clients = useCrushClients();
 	return useMutation<void, Error, string>({
 		mutationKey: ["client", "current-session"],
-		mutationFn: (sid) => sessionsClient.setCurrent(wid!, sid),
+		mutationFn: (sid) => clients.sessionsClient.setCurrent(wid!, sid),
 	});
 }
 
@@ -511,10 +535,12 @@ export function useReportCurrentSession(wid: string | undefined) {
  * override so the session inherits the workspace flag again.
  */
 export function useSetSessionPermissionsSkip(wid: string | undefined, sid: string | undefined) {
+	const clients = useCrushClients();
 	const qc = useQueryClient();
 	return useMutation({
 		mutationKey: ["sessions", "permissions", "skip"],
-		mutationFn: (skip: boolean | null) => permissionsClient.setSessionSkip(wid!, sid!, skip),
+		mutationFn: (skip: boolean | null) =>
+			clients.permissionsClient.setSessionSkip(wid!, sid!, skip),
 		onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.sessions(wid!) }),
 	});
 }
@@ -528,9 +554,10 @@ export function useSetSessionPermissionsSkip(wid: string | undefined, sid: strin
  * (invalidated in useCrushEvents).
  */
 export function usePendingPermissions(wid: string | undefined, sid: string | undefined) {
+	const clients = useCrushClients();
 	return useQuery({
 		queryKey: queryKeys.pendingPermissions(wid!, sid!),
-		queryFn: () => permissionsClient.pending(wid!, sid!),
+		queryFn: () => clients.permissionsClient.pending(wid!, sid!),
 		enabled: !!wid && !!sid,
 		staleTime: 0,
 	});

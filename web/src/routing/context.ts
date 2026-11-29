@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
 import { queryKeys } from "@/hooks/queries";
-import { authClient, bindProject, projectsClient } from "@/services/api";
+import { authClient, projectsClient } from "@/services/api";
 
 export interface RouterContext {
 	queryClient: QueryClient;
@@ -47,6 +47,5 @@ export async function loadProject(context: RouterContext, projectId: string) {
 	if (!project) throw redirect({ to: "/projects", replace: true });
 	if (workspace.status === "down") throw new Error("upstream is not reachable");
 
-	bindProject(projectId);
 	return { project, workspace };
 }

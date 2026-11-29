@@ -36,51 +36,45 @@ export const usersClient = new UsersClient(controlClient);
 /**
  * The selected project's crush server is mounted at `/p/{pid}/v1`.
  * `client_id` rides on every crush request so the server can scope
- * permission/question delivery to this tab.
+ * permission/question delivery to this tab. Clients are cached per
+ * project and passed through hooks rather than rebound globally —
+ * asynchronous route loading must never be able to point one project's
+ * UI at another project's upstream.
  */
-const UNBOUND_BASE = "/p/unbound/v1";
-
-let projectId: string | undefined;
-
-/** The project the crush clients are currently bound to, if any. */
-export function currentProjectId(): string | undefined {
-	return projectId;
+export interface CrushClients {
+	workspacesClient: WorkspacesClient;
+	sessionsClient: SessionsClient;
+	agentClient: AgentClient;
+	configClient: ConfigClient;
+	permissionsClient: PermissionsClient;
+	questionsClient: QuestionsClient;
+	skillsClient: SkillsClient;
+	eventsClient: EventsClient;
+	serverClient: ServerClient;
 }
 
-function makeCrushApi(pid: string | undefined): ApiClient {
-	return new ApiClient({
-		baseUrl: pid ? projectBaseUrl(pid) : UNBOUND_BASE,
+const crushClientsByProject = new Map<string, CrushClients>();
+
+export function crushClients(pid: string): CrushClients {
+	const cached = crushClientsByProject.get(pid);
+	if (cached) return cached;
+
+	const api = new ApiClient({
+		baseUrl: projectBaseUrl(pid),
 		defaultQuery: { client_id: clientId() },
 		fetch: fetchWithCredentials,
 	});
-}
-
-let crushClient = makeCrushApi(undefined);
-
-export let workspacesClient = new WorkspacesClient(crushClient);
-export let sessionsClient = new SessionsClient(crushClient);
-export let agentClient = new AgentClient(crushClient);
-export let configClient = new ConfigClient(crushClient);
-export let permissionsClient = new PermissionsClient(crushClient);
-export let questionsClient = new QuestionsClient(crushClient);
-export let skillsClient = new SkillsClient(crushClient);
-export let eventsClient = new EventsClient(crushClient);
-export let serverClient = new ServerClient(crushClient);
-
-/**
- * Rebind the crush domain clients to a project. Call this whenever the
- * selected project changes and before issuing any `/p/{pid}/v1` call.
- */
-export function bindProject(pid: string | undefined): void {
-	projectId = pid;
-	crushClient = makeCrushApi(pid);
-	workspacesClient = new WorkspacesClient(crushClient);
-	sessionsClient = new SessionsClient(crushClient);
-	agentClient = new AgentClient(crushClient);
-	configClient = new ConfigClient(crushClient);
-	permissionsClient = new PermissionsClient(crushClient);
-	questionsClient = new QuestionsClient(crushClient);
-	skillsClient = new SkillsClient(crushClient);
-	eventsClient = new EventsClient(crushClient);
-	serverClient = new ServerClient(crushClient);
+	const clients: CrushClients = {
+		workspacesClient: new WorkspacesClient(api),
+		sessionsClient: new SessionsClient(api),
+		agentClient: new AgentClient(api),
+		configClient: new ConfigClient(api),
+		permissionsClient: new PermissionsClient(api),
+		questionsClient: new QuestionsClient(api),
+		skillsClient: new SkillsClient(api),
+		eventsClient: new EventsClient(api),
+		serverClient: new ServerClient(api),
+	};
+	crushClientsByProject.set(pid, clients);
+	return clients;
 }
