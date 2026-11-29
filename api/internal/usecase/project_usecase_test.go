@@ -315,11 +315,41 @@ func TestCreateLinkUsesTheExistingDirectory(t *testing.T) {
 	if result.Project.Status != string(process.StatusDown) {
 		t.Fatalf("got status %q, want down for a project whose server is not running", result.Project.Status)
 	}
-	if result.Project.Path != dir {
-		t.Fatalf("got path %q, want %q", result.Project.Path, dir)
+	resolvedDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatalf("resolve temp dir: %v", err)
+	}
+	if result.Project.Path != resolvedDir {
+		t.Fatalf("got path %q, want resolved %q", result.Project.Path, resolvedDir)
 	}
 	if filepath.Base(result.Project.Name) != filepath.Base(dir) {
 		t.Fatalf("got name %q, want it derived from the path", result.Project.Name)
+	}
+}
+
+func TestCreateLinkStoresTheSymlinkResolvedPath(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "target")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatalf("make target: %v", err)
+	}
+	alias := filepath.Join(base, "alias")
+	if err := os.Symlink(target, alias); err != nil {
+		t.Fatalf("make symlink: %v", err)
+	}
+
+	repo := &fakeRepo{projects: map[string]*domain.Project{}}
+	usecase := NewProjectUsecase(repo, &fakeProc{}, &fakeCloner{}, &fakeWorkspaces{})
+	result, err := usecase.Create(context.Background(), dto.CreateProjectRequest{Path: alias})
+	if err != nil {
+		t.Fatalf("link through a symlink: %v", err)
+	}
+	resolved, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatalf("resolve target: %v", err)
+	}
+	if result.Project.Path != resolved {
+		t.Fatalf("got path %q, want resolved %q", result.Project.Path, resolved)
 	}
 }
 

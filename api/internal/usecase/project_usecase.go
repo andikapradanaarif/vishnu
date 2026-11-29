@@ -386,6 +386,11 @@ func (u *ProjectUsecase) createLink(ctx context.Context, req dto.CreateProjectRe
 	if err != nil {
 		return CreateResult{}, errs.ErrInvalidPath
 	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return CreateResult{}, errs.ErrInvalidPath
+	}
+	absolute = resolved
 
 	name := strings.TrimSpace(req.Name)
 	if name == "" {

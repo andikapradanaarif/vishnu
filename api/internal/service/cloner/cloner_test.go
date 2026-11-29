@@ -200,6 +200,30 @@ func git(t *testing.T, dir string, args ...string) {
 	}
 }
 
+func TestAllocDirUsesTheSymlinkResolvedProjectsRoot(t *testing.T) {
+	base := t.TempDir()
+	realRoot := filepath.Join(base, "real-projects")
+	if err := os.Mkdir(realRoot, 0o755); err != nil {
+		t.Fatalf("make real root: %v", err)
+	}
+	alias := filepath.Join(base, "projects-alias")
+	if err := os.Symlink(realRoot, alias); err != nil {
+		t.Fatalf("make root symlink: %v", err)
+	}
+
+	dest, err := New(alias).AllocDir("vishnu")
+	if err != nil {
+		t.Fatalf("alloc: %v", err)
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(realRoot)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	if want := filepath.Join(resolvedRoot, "vishnu"); dest != want {
+		t.Fatalf("got dest %q, want canonical %q", dest, want)
+	}
+}
+
 func TestRemoveCloneDirOnlyRemovesOwnedDestinations(t *testing.T) {
 	root := t.TempDir()
 	dest := filepath.Join(root, "repo")

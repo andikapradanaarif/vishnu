@@ -116,11 +116,11 @@ func (c *Cloner) Clone(ctx context.Context, url, destDir string, onDone func(err
 // guard matters because project rows are the input: cleanup must never be
 // able to delete an arbitrary linked project path or the projects root.
 func (c *Cloner) RemoveCloneDir(destDir string) error {
-	root, err := filepath.Abs(c.dir)
+	root, err := resolvePath(c.dir)
 	if err != nil {
 		return fmt.Errorf("resolve projects directory: %w", err)
 	}
-	dest, err := filepath.Abs(destDir)
+	dest, err := resolvePath(destDir)
 	if err != nil {
 		return fmt.Errorf("resolve clone directory %s: %w", destDir, err)
 	}
@@ -134,6 +134,21 @@ func (c *Cloner) RemoveCloneDir(destDir string) error {
 	return nil
 }
 
+// resolvePath returns the canonical spelling for an existing path when it
+// can be resolved, and the cleaned absolute spelling otherwise. Clone and
+// linked-project paths must share one canonical form because the registry's
+// uniqueness guarantee is string-based.
+func resolvePath(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(absolute); err == nil {
+		return resolved, nil
+	}
+	return absolute, nil
+}
+
 func (c *Cloner) AllocDir(slug string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -142,7 +157,11 @@ func (c *Cloner) AllocDir(slug string) (string, error) {
 		return "", fmt.Errorf("create projects directory: %w", err)
 	}
 
-	base := filepath.Join(c.dir, slug)
+	root, err := resolvePath(c.dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve projects directory: %w", err)
+	}
+	base := filepath.Join(root, slug)
 	for attempt := 1; attempt < 100; attempt++ {
 		candidate := base
 		if attempt > 1 {
