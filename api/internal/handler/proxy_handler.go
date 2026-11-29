@@ -196,6 +196,8 @@ func streamCopy(w *bufio.Writer, body io.Reader, onIdle func() bool) {
 		err  error
 	}
 	results := make(chan readResult, 1)
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
 		buf := make([]byte, 32*1024)
 		for {
@@ -205,7 +207,11 @@ func streamCopy(w *bufio.Writer, body io.Reader, onIdle func() bool) {
 				data = make([]byte, n)
 				copy(data, buf[:n])
 			}
-			results <- readResult{data: data, err: err}
+			select {
+			case results <- readResult{data: data, err: err}:
+			case <-done:
+				return
+			}
 			if err != nil {
 				return
 			}

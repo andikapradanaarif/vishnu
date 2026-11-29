@@ -48,8 +48,18 @@ func (p *Proxy) Forward(ctx context.Context, base, method, requestURI string, he
 		return nil, fmt.Errorf("upstream %q: only http/https are supported", base)
 	}
 
-	target.Path = strings.TrimSuffix(target.Path, "/") + requestURIPath(requestURI)
-	target.RawPath = ""
+	encodedSuffix := requestURIPath(requestURI)
+	decodedSuffix, err := url.PathUnescape(encodedSuffix)
+	if err != nil {
+		return nil, fmt.Errorf("upstream request path %q: %w", encodedSuffix, err)
+	}
+	basePath := strings.TrimSuffix(target.Path, "/")
+	baseEscapedPath := strings.TrimSuffix(target.EscapedPath(), "/")
+	target.Path = basePath + decodedSuffix
+	// RawPath preserves the caller's escaped form. Without it url.URL
+	// treats the percent signs in an already-encoded segment as data and
+	// double-encodes them (%2F → %252F).
+	target.RawPath = baseEscapedPath + encodedSuffix
 	target.RawQuery = requestURIQuery(requestURI)
 
 	var reader io.Reader
