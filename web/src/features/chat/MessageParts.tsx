@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Icon } from "@iconify/react";
 import type {
 	ContentPart,
 	Message,
@@ -39,23 +40,28 @@ function formatElapsed(ms: number): string {
 
 function MessageDetails({
 	label,
-	summaryClassName,
 	initiallyOpen,
 	children,
 }: {
 	label: string;
-	summaryClassName: string;
 	initiallyOpen?: boolean;
 	children: () => ReactNode;
 }) {
 	const [expanded, setExpanded] = useState(!!initiallyOpen);
 	return (
 		<details
-			className="mt-1"
+			className="group mt-1.5"
 			open={initiallyOpen}
 			onToggle={(event) => setExpanded(event.currentTarget.open)}
 		>
-			<summary className={summaryClassName}>{label}</summary>
+			<summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-ghost hover:text-on-surface-muted select-none [&::-webkit-details-marker]:hidden">
+				<Icon
+					icon="ri:arrow-right-s-line"
+					width={14}
+					className="shrink-0 transition-transform group-open:rotate-90"
+				/>
+				{label}
+			</summary>
 			{expanded && children()}
 		</details>
 	);
@@ -79,18 +85,27 @@ export function MessagePart({
 			return role === "assistant" ? (
 				<Markdown>{text}</Markdown>
 			) : (
-				<p className="text-sm whitespace-pre-wrap break-words text-on-surface">{text}</p>
+				<p className="text-[15px] leading-relaxed whitespace-pre-wrap break-words text-on-surface">
+					{text}
+				</p>
 			);
 		}
 		case "reasoning": {
 			const { thinking } = part.data as { thinking: string };
 			if (!thinking?.trim()) return null;
 			return (
-				<details className="border border-border bg-raised px-3 py-2 text-xs text-on-surface-muted">
-					<summary className="cursor-pointer font-display text-sm tracking-[0.15em] text-primary-400/80 select-none">
-						THINKING
+				<details className="group border border-border border-l-2 border-l-primary-500/70 bg-surface px-3 py-2 text-xs text-on-surface-muted">
+					<summary className="flex cursor-pointer list-none items-center gap-1.5 select-none [&::-webkit-details-marker]:hidden">
+						<Icon
+							icon="ri:arrow-right-s-line"
+							width={15}
+							className="shrink-0 text-primary-400 transition-transform group-open:rotate-90"
+						/>
+						<span className="eyebrow text-primary-400">Thinking</span>
 					</summary>
-					<p className="mt-2 font-mono whitespace-pre-wrap break-all">{thinking}</p>
+					<p className="mt-2 border-t border-border pt-2 font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words text-on-surface-muted">
+						{thinking}
+					</p>
 				</details>
 			);
 		}
@@ -99,30 +114,33 @@ export function MessagePart({
 			const plan = call.name === "todos" ? parsePlan(call.input) : null;
 			const elapsed = elapsedMs(call, results);
 			return (
-				<div className="border border-border bg-raised px-3 py-2">
-					<div className="flex items-center gap-1.5 font-display text-sm text-info-300">
-						<span className="font-mono">{call.name}</span>
+				<div className="border border-border border-l-2 border-l-info-500/70 bg-surface px-3 py-2">
+					<div className="flex items-center gap-2 text-xs">
+						<Icon icon="ri:tools-line" width={14} className="shrink-0 text-info-400" />
+						<span className="min-w-0 truncate font-mono font-medium text-info-300">
+							{call.name}
+						</span>
 						{!call.finished && (
-							<span className="blink ml-auto font-display text-xs text-warning-400">running</span>
+							<span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px] text-warning-300">
+								<span className="blink inline-block size-1.5 bg-warning-400" />
+								running
+							</span>
 						)}
 						{call.finished && elapsed !== null && (
-							<span className="ml-auto font-display text-xs text-ghost">
+							<span className="ml-auto shrink-0 text-[11px] text-ghost tabular-nums">
 								{formatElapsed(elapsed)}
 							</span>
 						)}
 					</div>
 					{plan && (
-						<div className="mt-1">
+						<div className="mt-2 border-t border-border pt-2">
 							<TodoList todos={plan} />
 						</div>
 					)}
 					{!plan && call.input && (
-						<MessageDetails
-							label="input"
-							summaryClassName="cursor-pointer font-display text-sm text-ghost select-none"
-						>
+						<MessageDetails label="View input">
 							{() => (
-								<pre className="mt-1 overflow-x-auto font-mono text-[13px] whitespace-pre-wrap break-all text-on-surface-muted">
+								<pre className="mt-1.5 max-h-60 overflow-auto border border-border bg-cabinet p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-on-surface-muted">
 									{clamp(prettyJson(call.input), 4000)}
 								</pre>
 							)}
@@ -136,14 +154,31 @@ export function MessagePart({
 			if (!res.content?.trim()) return null;
 			return (
 				<details
-					className={`border px-3 py-2 ${
-						res.is_error ? "border-danger-500/60 bg-danger-950/30" : "border-border bg-raised"
+					className={`group border border-l-2 px-3 py-2 ${
+						res.is_error
+							? "border-danger-500/50 border-l-danger-500 bg-danger-950/30"
+							: "border-border border-l-border-strong bg-surface"
 					}`}
 				>
-					<summary className="cursor-pointer font-display text-sm text-on-surface-muted select-none">
-						{res.name || "tool"} result{res.is_error ? " · error" : ""}
+					<summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs select-none [&::-webkit-details-marker]:hidden">
+						<Icon
+							icon="ri:arrow-right-s-line"
+							width={15}
+							className={`shrink-0 transition-transform group-open:rotate-90 ${
+								res.is_error ? "text-danger-400" : "text-ghost"
+							}`}
+						/>
+						<Icon
+							icon={res.is_error ? "ri:error-warning-line" : "ri:check-line"}
+							width={14}
+							className={`shrink-0 ${res.is_error ? "text-danger-400" : "text-success-400"}`}
+						/>
+						<span className={res.is_error ? "text-danger-300" : "text-on-surface-muted"}>
+							<span className="font-mono">{res.name || "tool"}</span> output
+							{res.is_error ? " · error" : ""}
+						</span>
 					</summary>
-					<pre className="mt-1 max-h-64 overflow-auto font-mono text-[13px] whitespace-pre-wrap break-all text-on-surface-muted">
+					<pre className="mt-2 max-h-64 overflow-auto border border-border bg-cabinet p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-on-surface-muted">
 						{clamp(res.content, 6000)}
 					</pre>
 				</details>
@@ -153,29 +188,34 @@ export function MessagePart({
 			const report = part.data as SubAgentReport;
 			return (
 				<div
-					className={`border px-3 py-2 ${
+					className={`border border-l-2 px-3 py-2 ${
 						report.failed
-							? "border-danger-500/60 bg-danger-950/30"
-							: "border-violet-500/50 bg-violet-950/20"
+							? "border-danger-500/50 border-l-danger-500 bg-danger-950/30"
+							: "border-primary-300 border-l-primary-400 bg-primary-50/80"
 					}`}
 				>
-					<div className="flex items-center gap-1.5 font-display text-sm text-violet-300">
-						<span>{report.label || "subagent"}</span>
+					<div className="flex items-center gap-2 text-xs">
+						<Icon
+							icon="ri:robot-2-line"
+							width={14}
+							className={`shrink-0 ${report.failed ? "text-danger-400" : "text-primary-400"}`}
+						/>
+						<span className="font-display text-base leading-none text-primary-400">
+							{report.label || "Sub-agent"}
+						</span>
 						{report.model && (
-							<span className="truncate font-mono text-xs text-ghost">{report.model}</span>
+							<span className="truncate font-mono text-[11px] text-ghost">{report.model}</span>
 						)}
 						{report.failed && (
-							<span className="ml-auto font-display text-xs text-danger-400">failed</span>
+							<span className="ml-auto shrink-0 border border-danger-500/50 bg-danger-950/60 px-1.5 py-0.5 text-[11px] text-danger-300">
+								failed
+							</span>
 						)}
 					</div>
 					{report.output.trim() && (
-						<MessageDetails
-							label="report"
-							summaryClassName="cursor-pointer font-display text-sm text-ghost select-none"
-							initiallyOpen={report.failed}
-						>
+						<MessageDetails label="View report" initiallyOpen={report.failed}>
 							{() => (
-								<div className="mt-1 text-[13px]">
+								<div className="mt-2 border-t border-border pt-2">
 									<Markdown>{report.output}</Markdown>
 								</div>
 							)}
@@ -187,10 +227,10 @@ export function MessagePart({
 		case "shell_command": {
 			const sh = part.data as { command: string; output: string };
 			return (
-				<div className="border border-border bg-surface-alt px-3 py-2 font-mono text-[13px]">
-					<div className="text-success-400 break-all">$ {sh.command}</div>
+				<div className="border border-border border-l-2 border-l-success-500 bg-cabinet px-3 py-2 font-mono text-xs">
+					<div className="break-all text-success-400">$ {sh.command}</div>
 					{sh.output && (
-						<pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all text-on-surface-muted">
+						<pre className="mt-1.5 max-h-64 overflow-auto leading-relaxed whitespace-pre-wrap break-words text-on-surface-muted">
 							{clamp(sh.output, 4000)}
 						</pre>
 					)}

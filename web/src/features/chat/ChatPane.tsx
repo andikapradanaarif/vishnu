@@ -1,7 +1,7 @@
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Button } from "@vishnu/ui-component/button";
-import { EmptyState } from "@vishnu/ui-component/emptyState";
+import { Icon } from "@iconify/react";
 import { useMessages, useSessions } from "@/hooks/queries";
 import { pendingStore, usePendingState } from "@/services/pendingStore";
 import { LoadingSpinner } from "@vishnu/ui-component/loadingAnimation";
@@ -37,7 +37,7 @@ export function ChatPane({ wid, sid }: ChatPaneProps) {
 	const previousMessageCount = useRef<number>(undefined);
 	const virtualizer = useVirtualizer({
 		count: activityIndex + 1,
-		gap: 12,
+		gap: 16,
 		getScrollElement: () => scrollRef.current,
 		getItemKey: useCallback(
 			(index: number) => {
@@ -101,15 +101,22 @@ export function ChatPane({ wid, sid }: ChatPaneProps) {
 					</Button>
 				</div>
 			)}
-			{!isLoading && messages.length === 0 && (
-				<EmptyState
-					text="No messages yet — send a prompt to start"
-					className="py-16 font-display text-lg"
-				/>
+			{!isLoading && !error && messages.length === 0 && (
+				<div className="flex flex-col items-center gap-3 py-20 text-center">
+					<span className="glow font-display text-4xl text-primary-400">
+						READY<span className="blink">_</span>
+					</span>
+					<p className="max-w-sm text-sm leading-relaxed text-on-surface-muted">
+						Describe what you want the agent to do. Type <span className="kbd">/</span> for commands
+						like <span className="text-primary-400">/init</span> or{" "}
+						<span className="text-primary-400">/shell</span>.
+					</p>
+				</div>
 			)}
 
 			{reauth && (
-				<div className="flex items-center gap-2 border border-danger-500/60 bg-danger-950/30 px-3 py-1.5 font-display text-xs text-danger-300">
+				<div className="flex items-center gap-3 border-2 border-danger-500/60 bg-danger-950/40 px-3 py-2 text-xs leading-relaxed text-danger-200">
+					<Icon icon="ri:key-2-line" width={16} className="shrink-0 text-danger-400" />
 					<span className="min-w-0 flex-1">
 						provider <span className="font-mono">{reauth.provider}</span> needs reauthentication —
 						sign in on the agent host
@@ -132,15 +139,15 @@ export function ChatPane({ wid, sid }: ChatPaneProps) {
 					<button
 						type="button"
 						onClick={() => pendingStore.clearReauth(sid)}
-						className="shrink-0 cursor-pointer font-display text-danger-400 hover:text-danger-300"
+						className="shrink-0 px-1 font-display text-base text-danger-400 hover:text-danger-300"
 					>
-						DISMISS
+						Dismiss
 					</button>
 				</div>
 			)}
 
 			{conn !== "open" && (
-				<div className="flex items-center justify-center gap-2 border border-dashed border-warning-500/50 bg-warning-950/20 px-3 py-1.5 font-display text-xs text-warning-400">
+				<div className="flex items-center justify-center gap-2 border border-dashed border-warning-500/50 bg-warning-950/30 px-3 py-1.5 text-xs text-warning-300">
 					<LoadingSpinner size={12} className="text-warning-400" />
 					{conn === "closed"
 						? "event stream closed — reconnecting…"
@@ -153,20 +160,34 @@ export function ChatPane({ wid, sid }: ChatPaneProps) {
 	const activity = (
 		<div className="flex flex-col gap-3 pb-4">
 			{todos && todos.length > 0 && (
-				<details className="border border-border bg-raised" open={busy[sid]}>
-					<summary className="cursor-pointer px-3 py-2 font-display text-sm tracking-[0.15em] text-on-surface-muted select-none">
-						PLAN {doneCount}/{todos.length}
+				<details className="group border-2 border-border bg-surface" open={busy[sid]}>
+					<summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 select-none [&::-webkit-details-marker]:hidden">
+						<Icon
+							icon="ri:arrow-right-s-line"
+							width={16}
+							className="shrink-0 text-ghost transition-transform group-open:rotate-90"
+						/>
+						<span className="eyebrow text-on-surface-muted">Plan</span>
+						<span className="ml-auto text-xs text-ghost tabular-nums">
+							{doneCount}/{todos.length} done
+						</span>
+						<span className="h-1.5 w-16 bg-raised">
+							<span
+								className="block h-full bg-primary-500"
+								style={{ width: `${(doneCount / todos.length) * 100}%` }}
+							/>
+						</span>
 					</summary>
-					<div className="border-t border-border px-3 py-2">
+					<div className="border-t border-border px-3 py-2.5">
 						<TodoList todos={todos} stale={!busy[sid]} />
 					</div>
 				</details>
 			)}
 
 			{busy[sid] && (
-				<div className="flex items-center gap-2 font-display text-sm text-on-surface-muted">
+				<div className="flex items-center gap-2 text-sm text-on-surface-muted">
 					<LoadingSpinner size={14} className="text-primary-400" />
-					agent is working…
+					Agent is working<span className="blink">…</span>
 				</div>
 			)}
 
@@ -206,14 +227,14 @@ export function ChatPane({ wid, sid }: ChatPaneProps) {
 				</div>
 			</div>
 			{!atEnd && (
-				<Button
-					size="sm"
-					variant="outlined"
-					className="absolute right-4 bottom-3 z-10 bg-surface"
+				<button
+					type="button"
+					className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 border-2 border-border-strong bg-surface px-3 py-1 text-xs text-on-surface-muted shadow-[4px_4px_0_rgba(0,0,0,0.45)] hover:border-primary-500 hover:text-primary-400"
 					onClick={() => virtualizer.scrollToEnd()}
 				>
-					Latest
-				</Button>
+					<Icon icon="ri:arrow-down-line" width={14} />
+					Jump to latest
+				</button>
 			)}
 		</div>
 	);
@@ -232,7 +253,7 @@ const MessageView = memo(function MessageView({ message }: { message: Message })
 
 	if (message.role === "user") {
 		return (
-			<div className="self-end max-w-[85%] border-2 border-pink-500/60 bg-pink-500/10 px-3.5 py-2">
+			<div className="max-w-[85%] self-end border border-pink-500/40 border-r-4 border-r-pink-500 bg-pink-500/10 px-4 py-2.5">
 				{message.parts.map((p, i) => (
 					<MessagePart key={i} part={p} role={message.role} results={results} />
 				))}
@@ -241,7 +262,7 @@ const MessageView = memo(function MessageView({ message }: { message: Message })
 	}
 
 	return (
-		<div className="flex flex-col gap-1.5">
+		<div className="flex flex-col gap-2.5">
 			{message.parts.map((p, i) => (
 				<MessagePart key={i} part={p} role={message.role} results={results} />
 			))}
