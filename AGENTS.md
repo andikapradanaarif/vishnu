@@ -84,13 +84,16 @@ Sign-in is an email address plus a one-time code — no passwords to store
 or reset. `POST /api/auth/request-otp` answers 200 for known and unknown
 addresses alike, so it cannot be used to enumerate who is allowed in;
 fixed-window IP/global throttles silently skip excess delivery attempts.
-The code is emailed via Brevo, expires in 10 minutes, tolerates 5 wrong
+The code is emailed asynchronously via Brevo so response timing cannot
+enumerate registered addresses; it expires in 10 minutes, tolerates 5 wrong
 attempts, and is single-use. `POST /api/auth/verify` sets `vishnu_session`
 (HttpOnly, `SameSite=Lax`, `Secure` over https), `POST /api/auth/logout`
 revokes it, `GET /api/auth/me` returns the user. The middleware gates
 `/api/*` except `/api/auth/*` and every `/p/*` path; the SPA shell stays
 public because it renders the sign-in form. Sessions are stored hashed and
-slide forward on use, so revoking means deleting the row.
+slide forward on use, so revoking means deleting the row; renewed sessions
+re-issue the browser cookie on the same sliding expiry. Expired OTP/session
+rows are swept hourly.
 
 ## Crush wire notes
 
@@ -182,7 +185,9 @@ slide forward on use, so revoking means deleting the row.
   suspended tab doesn't abort work. In `VISHNU_CRUSH_HEADLESS=1` mode
   this cancellation does not apply: runs continue without a viewer.
 - `.crush/` data dirs are locked per process — never share a project
-  path between two crush processes. `CRUSH_DATA_DIR` can relocate the
+  path between two crush processes. Registered local project paths are
+  symlink-canonicalized before storage so spelling variants cannot bypass
+  the uniqueness constraint. `CRUSH_DATA_DIR` can relocate the
   per-project data dir (unused today).
 - Session effort: `reasoning_effort` rides inside the `SelectedModel`
   posted to `POST …/sessions/{sid}/model` — pins per-session effort on

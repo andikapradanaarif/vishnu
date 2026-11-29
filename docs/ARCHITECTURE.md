@@ -49,8 +49,8 @@ wire shapes. Wiring lives in `cmd/server/main.go`.
 | Route | Handler | Notes |
 | --- | --- | --- |
 | `GET /healthz` | inline | liveness — used by compose healthchecks and `deploy.sh` |
-| `POST /api/auth/request-otp` | `auth_handler` | always 200 — no email enumeration; fixed-window abuse limits (10/min/IP, 60/min/global) silently skip delivery; mails a 10-min, 5-try, single-use code via Brevo (logs it when unconfigured in development; production refuses to boot without Brevo) |
-| `POST /api/auth/verify` | `auth_handler` | sets `vishnu_session` cookie (HttpOnly, SameSite=Lax, Secure when the trusted proxy scheme is https) |
+| `POST /api/auth/request-otp` | `auth_handler` | always 200 — no email enumeration; fixed-window abuse limits (10/min/IP, 60/min/global) silently skip delivery; delivery is asynchronous to avoid a membership timing oracle; mails a 10-min, 5-try, single-use code via Brevo (logs it when unconfigured in development; production refuses to boot without Brevo) |
+| `POST /api/auth/verify` | `auth_handler` | sets `vishnu_session` cookie (HttpOnly, SameSite=Lax, Secure when the trusted proxy scheme is https); the cookie is re-issued whenever the server-side sliding session renews |
 | `POST /api/auth/logout` | `auth_handler` | revokes the session row |
 | `GET /api/auth/me` | `auth_handler` | current user |
 | `GET /api/projects` | `project_handler` | registry list |
@@ -73,7 +73,7 @@ it cannot leak onto unrelated `/p…` paths.
 | Mode | Fields | Behaviour |
 | --- | --- | --- |
 | `github` | `repo_url`, `name?` | `git ls-remote` access check → async clone into `VISHNU_PROJECTS_DIR` → status `cloning` → `ready`/`error`; API shutdown cancels in-flight clones; startup reconciles interrupted clones to `error` and removes clone-owned partial destinations |
-| `local` | `name`, `path` | `os.Stat`-validated directory, registered ready |
+| `local` | `name`, `path` | `os.Stat`-validated directory, canonicalized through `filepath.EvalSymlinks` before storage (clone destinations use the canonical projects root too) so two spellings cannot share one `.crush` data dir, registered ready |
 | `remote` | `name`, `upstream` | external crush server — routed, never spawned/stopped |
 
 ### Crush process manager (`internal/service/process`)
@@ -110,7 +110,7 @@ that spawned it.
 ### Proxy (`internal/handler/proxy_handler.go` + `internal/service/upstream_*`)
 
 - `service.Proxy.Forward` rewrites `/p/{pid}/v1/...` → `{upstream}/v1/...`,
-  forwards method/body/headers, streams the response back. SSE
+  forwards method/body/headers, passes redirects through without following them (an external upstream cannot use the proxy as an SSRF hop), and streams the response back. SSE
   (`…/events`) uses `SendStreamWriter` with no upstream timeout;
   regular calls have a client timeout.
 - Header scrub on the way out: hop-by-hop + `Host`, caller credentials
@@ -363,6 +363,17 @@ Compose-level (`api/deploy/.env`): `VISHNU_HOST_PORT` (web publish),
 `VISHNU_CRUSH_CONFIG_DIR`, `VISHNU_CRUSH_DATA_DIR`, `VISHNU_API_TAG`,
 `VISHNU_WEB_TAG`, `DB_*`.
 
+## Maintenance and migration safety
+
+Migrations run inside a fixed Postgres advisory lock, so simultaneous API
+boots serialize schema changes instead of interleaving DDL. A background
+hourly sweep deletes OTP rows and auth sessions after their server-enforced
+expiry; deletion is retention only, not part of the authorization decision.
+Raw clone/upstream error details are intentionally visible to authenticated
+users under the current all-members-are-trusted operating model; they may
+include git host/path or crush diagnostic details and should be revisited if
+that trust model changes.
+
 ## Security model
 
 - The agent executes shell commands in project dirs — deployment is
@@ -372,7 +383,8 @@ Compose-level (`api/deploy/.env`): `VISHNU_HOST_PORT` (web publish),
   live in the URL; auth rides on the HttpOnly cookie.
 - OTP flow can't enumerate users (uniform 200s); request-otp also has
   in-memory fixed-window IP/global abuse limits that preserve the same
-  response shape. Cookies go `Secure`
+  response shape. OTP delivery is asynchronous so response timing does
+  not reveal membership. Cookies go `Secure`
   when the trusted proxy-reported scheme is https. nginx forwards the
   edge proxy's `X-Forwarded-Proto`, and Fiber trusts forwarded headers
   only from loopback/private proxy addresses.
