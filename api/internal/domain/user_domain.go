@@ -68,6 +68,7 @@ type OTPRepository interface {
 	CountSince(ctx context.Context, email string, since time.Time) (int, error)
 	IncrementAttempts(ctx context.Context, id string) error
 	Consume(ctx context.Context, id string, at time.Time) error
+	DeleteExpired(ctx context.Context, now time.Time) error
 }
 
 type SessionRepository interface {
@@ -76,4 +77,5 @@ type SessionRepository interface {
 	// Touch records activity and slides the expiry window forward.
 	Touch(ctx context.Context, id string, seenAt, expiresAt time.Time) error
 	DeleteByTokenHash(ctx context.Context, tokenHash string) error
+	DeleteExpired(ctx context.Context, now time.Time) error
 }

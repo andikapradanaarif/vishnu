@@ -16,7 +16,7 @@ type AuthService interface {
 	RequestOTP(ctx context.Context, email string) error
 	Verify(ctx context.Context, email, code string) (string, *domain.User, error)
 	Logout(ctx context.Context, token string) error
-	User(ctx context.Context, token string) (*domain.User, error)
+	UserWithRenewal(ctx context.Context, token string) (*domain.User, time.Time, bool, error)
 	TTL() time.Duration
 }
 
@@ -121,35 +121,23 @@ func (h *AuthHandler) Logout(c fiber.Ctx) error {
 }
 
 func (h *AuthHandler) Me(c fiber.Ctx) error {
-	user, err := h.auth.User(c.RequestCtx(), c.Cookies(middleware.SessionCookie))
+	token := c.Cookies(middleware.SessionCookie)
+	user, expiresAt, renewed, err := h.auth.UserWithRenewal(c.RequestCtx(), token)
 	if err != nil {
 		return errorJSON(c, fiber.StatusUnauthorized, "unauthorized", "unauthorized")
+	}
+	if renewed {
+		middleware.SetSessionCookie(c, token, expiresAt)
 	}
 	return c.JSON(fiber.Map{"user": toUserResponse(user)})
 }
 
 func (h *AuthHandler) startSession(c fiber.Ctx, token string) {
-	c.Cookie(&fiber.Cookie{
-		Name:     middleware.SessionCookie,
-		Value:    token,
-		Path:     "/",
-		HTTPOnly: true,
-		SameSite: "Lax",
-		Secure:   c.Scheme() == "https",
-		Expires:  time.Now().Add(h.auth.TTL()),
-	})
+	middleware.SetSessionCookie(c, token, time.Now().Add(h.auth.TTL()))
 }
 
 func (h *AuthHandler) clearSession(c fiber.Ctx) {
-	c.Cookie(&fiber.Cookie{
-		Name:     middleware.SessionCookie,
-		Value:    "",
-		Path:     "/",
-		HTTPOnly: true,
-		SameSite: "Lax",
-		Secure:   c.Scheme() == "https",
-		Expires:  time.Now().Add(-time.Hour),
-	})
+	middleware.ClearSessionCookie(c)
 }
 
 func toUserResponse(user *domain.User) userResponse {

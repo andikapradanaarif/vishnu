@@ -20,10 +20,11 @@ import (
 )
 
 const (
-	otpTTL          = 10 * time.Minute
-	otpMaxAttempts  = 5
-	otpResendWindow = time.Minute
-	sessionTouchGap = time.Minute
+	otpTTL             = 10 * time.Minute
+	otpMaxAttempts     = 5
+	otpResendWindow    = time.Minute
+	sessionTouchGap    = time.Minute
+	otpDeliveryTimeout = 15 * time.Second
 )
 
 type Mailer interface {
@@ -154,11 +155,20 @@ func (u *AuthUsecase) RequestOTP(ctx context.Context, rawEmail string) error {
 		return err
 	}
 
-	// A delivery failure is logged rather than reported: the caller learns
-	// nothing about the address either way.
-	if err := u.mailer.SendEmail(ctx, otpPayload(email, code)); err != nil {
-		slog.Error("Failed to deliver a sign-in code", "email", email, "error", err)
-	}
+	// Deliver after responding rather than synchronously. Besides keeping a
+	// slow mail provider out of the request path, this closes the otherwise
+	// large timing difference between registered and unknown addresses. The
+	// OTP row is already durable, so a crash costs at most this one delivery;
+	// the resend window then allows a replacement. Never reuse the request
+	// context here: fasthttp request contexts are recycled after return.
+	payload := otpPayload(email, code)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), otpDeliveryTimeout)
+		defer cancel()
+		if err := u.mailer.SendEmail(ctx, payload); err != nil {
+			slog.Error("Failed to deliver a sign-in code", "email", email, "error", err)
+		}
+	}()
 	return nil
 }
 
@@ -226,32 +236,43 @@ func (u *AuthUsecase) Verify(ctx context.Context, rawEmail, code string) (string
 // User resolves a session cookie and slides its expiry window forward, so an
 // actively used session does not expire mid-use.
 func (u *AuthUsecase) User(ctx context.Context, token string) (*domain.User, error) {
+	user, _, _, err := u.UserWithRenewal(ctx, token)
+	return user, err
+}
+
+// UserWithRenewal additionally reports when the server-side session was
+// slid, allowing the transport to keep the browser cookie on the same
+// window. The returned expiry is only meaningful when renewed is true.
+func (u *AuthUsecase) UserWithRenewal(ctx context.Context, token string) (*domain.User, time.Time, bool, error) {
 	if token == "" {
-		return nil, errs.ErrSessionNotFound
+		return nil, time.Time{}, false, errs.ErrSessionNotFound
 	}
 
 	session, err := u.sessions.GetByTokenHash(ctx, hashToken(token))
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, false, err
 	}
 
 	now := u.now()
 	if now.After(session.ExpiresAt) {
-		return nil, errs.ErrSessionNotFound
+		return nil, time.Time{}, false, errs.ErrSessionNotFound
 	}
 
 	user, err := u.users.GetByID(ctx, session.UserID)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, false, err
 	}
 
 	if session.LastSeenAt == nil || now.Sub(*session.LastSeenAt) >= sessionTouchGap {
-		if err := u.sessions.Touch(ctx, session.ID, now, now.Add(u.ttl)); err != nil {
+		expiresAt := now.Add(u.ttl)
+		if err := u.sessions.Touch(ctx, session.ID, now, expiresAt); err != nil {
 			slog.Warn("Failed to slide the session window", "session", session.ID, "error", err)
+		} else {
+			return user, expiresAt, true, nil
 		}
 	}
 
-	return user, nil
+	return user, time.Time{}, false, nil
 }
 
 func (u *AuthUsecase) Logout(ctx context.Context, token string) error {
@@ -262,6 +283,17 @@ func (u *AuthUsecase) Logout(ctx context.Context, token string) error {
 		return err
 	}
 	return nil
+}
+
+// PurgeExpired removes rows that can no longer authenticate anyone. It is
+// safe to run concurrently with sign-in: validity is always checked against
+// expires_at at use time, so cleanup is retention, not authorization logic.
+func (u *AuthUsecase) PurgeExpired(ctx context.Context) error {
+	now := u.now()
+	if err := u.otps.DeleteExpired(ctx, now); err != nil {
+		return err
+	}
+	return u.sessions.DeleteExpired(ctx, now)
 }
 
 func (u *AuthUsecase) TTL() time.Duration {

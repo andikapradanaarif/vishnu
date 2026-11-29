@@ -112,6 +112,17 @@ func main() {
 	// itself so the middleware cannot leak onto unrelated /p… paths.
 	app.All("/p/:pid/v1/*", session, proxy.Forward)
 
+	go func() {
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if err := auth.PurgeExpired(ctx); err != nil {
+				slog.Warn("Failed to purge expired auth rows", "error", err)
+			}
+			cancel()
+			time.Sleep(time.Hour)
+		}
+	}()
+
 	slog.Info("Vishnu listening",
 		"addr", cfg.ListenAddr,
 		"db", cfg.Database.Address(),

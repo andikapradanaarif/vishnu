@@ -49,3 +49,11 @@ func (r *sessionRepository) DeleteByTokenHash(ctx context.Context, tokenHash str
 		Where("token_hash = ?", tokenHash).
 		Delete(&domain.AuthSession{}).Error
 }
+
+// DeleteExpired removes sessions the server would reject anyway. This is a
+// retention sweep only; expiry remains enforced on every lookup.
+func (r *sessionRepository) DeleteExpired(ctx context.Context, now time.Time) error {
+	return r.db.WithContext(ctx).
+		Where("expires_at < ?", now).
+		Delete(&domain.AuthSession{}).Error
+}

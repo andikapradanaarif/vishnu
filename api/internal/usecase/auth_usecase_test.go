@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -159,6 +160,17 @@ func (f *fakeOTPs) Consume(_ context.Context, id string, at time.Time) error {
 	return nil
 }
 
+func (f *fakeOTPs) DeleteExpired(_ context.Context, now time.Time) error {
+	kept := f.codes[:0]
+	for _, code := range f.codes {
+		if !code.ExpiresAt.Before(now) {
+			kept = append(kept, code)
+		}
+	}
+	f.codes = kept
+	return nil
+}
+
 type fakeSessions struct {
 	byHash  map[string]*domain.AuthSession
 	touched []string
@@ -202,13 +214,43 @@ func (f *fakeSessions) DeleteByTokenHash(_ context.Context, tokenHash string) er
 	return nil
 }
 
+func (f *fakeSessions) DeleteExpired(_ context.Context, now time.Time) error {
+	for hash, session := range f.byHash {
+		if session.ExpiresAt.Before(now) {
+			delete(f.byHash, hash)
+		}
+	}
+	return nil
+}
+
+type mailerFunc func(context.Context, *email.EmailPayload) error
+
+func (f mailerFunc) SendEmail(ctx context.Context, payload *email.EmailPayload) error {
+	return f(ctx, payload)
+}
+
 type fakeMailer struct {
-	sent []*email.EmailPayload
+	sent chan *email.EmailPayload
+}
+
+func newFakeMailer() *fakeMailer {
+	return &fakeMailer{sent: make(chan *email.EmailPayload, 16)}
 }
 
 func (f *fakeMailer) SendEmail(_ context.Context, payload *email.EmailPayload) error {
-	f.sent = append(f.sent, payload)
+	f.sent <- payload
 	return nil
+}
+
+func (f *fakeMailer) next(t *testing.T) *email.EmailPayload {
+	t.Helper()
+	select {
+	case payload := <-f.sent:
+		return payload
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for asynchronous mail delivery")
+		return nil
+	}
 }
 
 type authFixture struct {
@@ -225,7 +267,7 @@ func newAuthFixture(t *testing.T) *authFixture {
 
 	fixture := &authFixture{
 		users:   newFakeUsers(),
-		mails:   &fakeMailer{},
+		mails:   newFakeMailer(),
 		session: newFakeSessions(),
 		now:     time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC),
 	}
@@ -246,11 +288,9 @@ func TestRequestOTPSendsACodeToRegisteredUsers(t *testing.T) {
 		t.Fatalf("request otp: %v", err)
 	}
 
-	if len(fixture.mails.sent) != 1 {
-		t.Fatalf("expected one email, got %d", len(fixture.mails.sent))
-	}
-	if fixture.mails.sent[0].To != "owner@example.com" {
-		t.Fatalf("got recipient %q, want the normalized address", fixture.mails.sent[0].To)
+	mail := fixture.mails.next(t)
+	if mail.To != "owner@example.com" {
+		t.Fatalf("got recipient %q, want the normalized address", mail.To)
 	}
 	if len(fixture.otps.codes) != 1 {
 		t.Fatalf("expected one stored code, got %d", len(fixture.otps.codes))
@@ -274,12 +314,41 @@ func TestRequestOTPStaysSilentForUnknownAddresses(t *testing.T) {
 	if err := fixture.usecase.RequestOTP(context.Background(), "stranger@example.com"); err != nil {
 		t.Fatalf("an unknown address must not produce an error: %v", err)
 	}
-	if len(fixture.mails.sent) != 0 {
-		t.Fatal("an unknown address must not receive mail")
+	select {
+	case mail := <-fixture.mails.sent:
+		t.Fatalf("an unknown address must not receive mail, got %+v", mail)
+	default:
 	}
 	if len(fixture.otps.codes) != 0 {
 		t.Fatal("an unknown address must not leave a code behind")
 	}
+}
+
+func TestRequestOTPReturnsWithoutWaitingForMailDelivery(t *testing.T) {
+	fixture := newAuthFixture(t)
+	fixture.users.add("owner@example.com")
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	fixture.usecase.mailer = mailerFunc(func(ctx context.Context, _ *email.EmailPayload) error {
+		once.Do(func() { close(started) })
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return nil
+	})
+
+	start := time.Now()
+	if err := fixture.usecase.RequestOTP(context.Background(), "owner@example.com"); err != nil {
+		t.Fatalf("request otp: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("request waited for mail delivery for %s", elapsed)
+	}
+	close(release)
+	<-started
 }
 
 func TestRequestOTPRespectsTheResendWindow(t *testing.T) {
@@ -503,6 +572,37 @@ func TestLogoutInvalidatesTheSession(t *testing.T) {
 	}
 	if err := fixture.usecase.Logout(context.Background(), token); err != nil {
 		t.Fatalf("logging out twice must be harmless: %v", err)
+	}
+}
+
+func TestPurgeExpiredRemovesOnlyExpiredAuthRows(t *testing.T) {
+	fixture := newAuthFixture(t)
+	fixture.users.add("owner@example.com")
+
+	if err := fixture.usecase.RequestOTP(context.Background(), "owner@example.com"); err != nil {
+		t.Fatalf("request otp: %v", err)
+	}
+	token, _, err := fixture.usecase.Verify(context.Background(), "owner@example.com", "123456")
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+
+	if err := fixture.usecase.PurgeExpired(context.Background()); err != nil {
+		t.Fatalf("purge before expiry: %v", err)
+	}
+	if len(fixture.otps.codes) != 1 || len(fixture.session.byHash) != 1 {
+		t.Fatal("live auth rows were purged before expiry")
+	}
+
+	fixture.now = fixture.now.Add(2 * time.Hour)
+	if err := fixture.usecase.PurgeExpired(context.Background()); err != nil {
+		t.Fatalf("purge after expiry: %v", err)
+	}
+	if len(fixture.otps.codes) != 0 {
+		t.Fatalf("expired OTP rows survived: %d", len(fixture.otps.codes))
+	}
+	if _, ok := fixture.session.byHash[hashToken(token)]; ok {
+		t.Fatal("expired session row survived")
 	}
 }
 

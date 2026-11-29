@@ -74,3 +74,12 @@ func (r *otpRepository) Consume(ctx context.Context, id string, at time.Time) er
 	}
 	return nil
 }
+
+// DeleteExpired retains only codes that can still be verified. Consumed or
+// exhausted rows are kept until their original expiry so Verify can report a
+// useful error during the code's nominal lifetime.
+func (r *otpRepository) DeleteExpired(ctx context.Context, now time.Time) error {
+	return r.db.WithContext(ctx).
+		Where("expires_at < ?", now).
+		Delete(&domain.OTPCode{}).Error
+}

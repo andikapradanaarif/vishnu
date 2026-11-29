@@ -39,8 +39,8 @@ func (f *fakeAuth) Logout(context.Context, string) error {
 	return f.logoutErr
 }
 
-func (f *fakeAuth) User(context.Context, string) (*domain.User, error) {
-	return f.meUser, f.meErr
+func (f *fakeAuth) UserWithRenewal(context.Context, string) (*domain.User, time.Time, bool, error) {
+	return f.meUser, time.Time{}, false, f.meErr
 }
 
 func (f *fakeAuth) TTL() time.Duration {

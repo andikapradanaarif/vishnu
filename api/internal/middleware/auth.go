@@ -5,6 +5,7 @@ package middleware
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -28,7 +29,7 @@ func isAuthRoute(path string) bool {
 }
 
 type Sessions interface {
-	User(ctx context.Context, token string) (*domain.User, error)
+	UserWithRenewal(ctx context.Context, token string) (*domain.User, time.Time, bool, error)
 }
 
 // Auth requires a live session for the registry and every project proxy
@@ -45,9 +46,12 @@ func Auth(sessions Sessions) fiber.Handler {
 			return unauthorized(c)
 		}
 
-		user, err := sessions.User(c.RequestCtx(), token)
+		user, expiresAt, renewed, err := sessions.UserWithRenewal(c.RequestCtx(), token)
 		if err != nil {
 			return unauthorized(c)
+		}
+		if renewed {
+			SetSessionCookie(c, token, expiresAt)
 		}
 
 		c.Locals(UserLocal, user)
@@ -59,5 +63,33 @@ func unauthorized(c fiber.Ctx) error {
 	return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 		"message": "unauthorized",
 		"code":    "unauthorized",
+	})
+}
+
+// SetSessionCookie writes the sliding browser credential. The server-side
+// session remains authoritative; the cookie expiry exists only so inactive
+// browsers do not retain a stale credential beyond the same window.
+func SetSessionCookie(c fiber.Ctx, token string, expiresAt time.Time) {
+	c.Cookie(&fiber.Cookie{
+		Name:     SessionCookie,
+		Value:    token,
+		Path:     "/",
+		HTTPOnly: true,
+		SameSite: "Lax",
+		Secure:   c.Scheme() == "https",
+		Expires:  expiresAt,
+	})
+}
+
+// ClearSessionCookie expires the browser credential on logout.
+func ClearSessionCookie(c fiber.Ctx) {
+	c.Cookie(&fiber.Cookie{
+		Name:     SessionCookie,
+		Value:    "",
+		Path:     "/",
+		HTTPOnly: true,
+		SameSite: "Lax",
+		Secure:   c.Scheme() == "https",
+		Expires:  time.Now().Add(-time.Hour),
 	})
 }
