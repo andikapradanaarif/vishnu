@@ -84,6 +84,14 @@ func main() {
 	app := fiber.New(fiber.Config{
 		// The agent accepts file contents in prompts; stay generous.
 		BodyLimit: 64 * 1024 * 1024,
+		// nginx fronts TLS termination in the supported deployments. Trust
+		// loopback/private proxy scheme headers so cookies are marked Secure
+		// from X-Forwarded-Proto without trusting arbitrary internet clients.
+		TrustProxy: true,
+		TrustProxyConfig: fiber.TrustProxyConfig{
+			Loopback: true,
+			Private:  true,
+		},
 	})
 
 	app.Get("/healthz", func(c fiber.Ctx) error {

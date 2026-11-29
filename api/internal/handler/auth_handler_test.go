@@ -113,8 +113,35 @@ func TestVerifySetsAnHttpOnlyCookie(t *testing.T) {
 	if cookie.Path != "/" {
 		t.Fatalf("got path %q, want /", cookie.Path)
 	}
+	if cookie.Secure {
+		t.Fatal("a plain HTTP request must not mark the cookie Secure")
+	}
 	if !strings.Contains(body, "owner@example.com") {
 		t.Fatalf("the response does not carry the user: %s", body)
+	}
+}
+
+func TestVerifyMarksCookieSecureBehindATrustedHTTPSProxy(t *testing.T) {
+	app := fiber.New(fiber.Config{
+		TrustProxy:       true,
+		TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}},
+	})
+	NewAuthHandler(&fakeAuth{
+		token: "session-token",
+		user:  &domain.User{ID: "u1", Email: "owner@example.com", Role: domain.UserRoleAdmin},
+	}).Register(app)
+
+	req := httptest.NewRequest("POST", "/api/auth/verify", strings.NewReader(`{"email":"owner@example.com","code":"123456"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.RemoteAddr = "127.0.0.1:12345"
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatalf("verify through proxy: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if !sessionCookie(t, resp).Secure {
+		t.Fatal("a trusted X-Forwarded-Proto=https request must mark the cookie Secure")
 	}
 }
 

@@ -116,7 +116,7 @@ func (h *AuthHandler) startSession(c fiber.Ctx, token string) {
 		Path:     "/",
 		HTTPOnly: true,
 		SameSite: "Lax",
-		Secure:   c.Protocol() == "https",
+		Secure:   c.Scheme() == "https",
 		Expires:  time.Now().Add(h.auth.TTL()),
 	})
 }
@@ -128,7 +128,7 @@ func (h *AuthHandler) clearSession(c fiber.Ctx) {
 		Path:     "/",
 		HTTPOnly: true,
 		SameSite: "Lax",
-		Secure:   c.Protocol() == "https",
+		Secure:   c.Scheme() == "https",
 		Expires:  time.Now().Add(-time.Hour),
 	})
 }
