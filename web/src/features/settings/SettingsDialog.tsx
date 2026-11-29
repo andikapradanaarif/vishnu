@@ -56,8 +56,8 @@ export function SettingsDialog({
 			onClose={onClose}
 			title="Project settings"
 			titleClassName="font-display text-3xl"
-			containerClassName="mx-3 w-full max-w-lg"
-			className="w-full pixel-border bg-surface"
+			containerClassName="mx-3 w-full max-w-2xl"
+			className="mb-16 w-full pixel-border bg-surface sm:mb-24"
 		>
 			<section>
 				<div className="flex items-center gap-2">
@@ -188,64 +188,69 @@ function SkillsSection({ wid }: { wid: string }) {
 
 	return (
 		<section className="mt-6 border-t-2 border-border pt-5">
-			<div className="flex items-center gap-2">
-				<Icon icon="ri:sparkling-line" width={16} className="text-primary-400" />
-				<h3 className="font-display text-xl leading-none text-on-surface">Skills</h3>
+			<div className="flex items-center justify-between gap-3">
+				<div className="flex items-center gap-2">
+					<Icon icon="ri:sparkling-line" width={16} className="text-primary-400" />
+					<h3 className="font-display text-xl leading-none text-on-surface">Skills</h3>
+					<span className="text-xs text-ghost tabular-nums">{byName.size}</span>
+				</div>
+				<button
+					type="button"
+					aria-expanded={expanded}
+					onClick={() => setExpanded((value) => !value)}
+					className="flex items-center gap-1 text-xs text-primary-400 underline decoration-dotted underline-offset-2 hover:text-primary-300"
+				>
+					{expanded ? "Collapse" : "Expand"}
+					<Icon icon={expanded ? "ri:arrow-up-s-line" : "ri:arrow-down-s-line"} width={14} />
+				</button>
 			</div>
 			<p className="mt-1.5 text-xs leading-relaxed text-on-surface-muted">
 				Skills visible to the agent in this repository. The switch overrides this project only.
 			</p>
-			<div className="mt-3.5 flex flex-col gap-2">
-				{[...byName.entries()].slice(0, expanded ? undefined : 4).map(([name, { info }]) => {
-					const globallyOff = configDisabled.has(name);
-					const repoOn = !repoDisabled.has(name) && (!globallyOff || repoEnabled.has(name));
-					return (
-						<div
-							key={name}
-							className="flex items-start justify-between gap-3 border border-border bg-surface-alt px-3 py-2.5"
-						>
-							<div className="min-w-0">
-								<div className="text-sm text-on-surface">{info?.label || name}</div>
-								{info?.description && (
-									<div className="mt-0.5 text-xs leading-relaxed text-on-surface-muted">
-										{clamp(info.description, 110)}
+			{expanded && (
+				<div className="mt-3.5 flex flex-col gap-2">
+					{[...byName.entries()].map(([name, { info }]) => {
+						const globallyOff = configDisabled.has(name);
+						const repoOn = !repoDisabled.has(name) && (!globallyOff || repoEnabled.has(name));
+						return (
+							<div
+								key={name}
+								className="flex items-start justify-between gap-3 border border-border bg-surface-alt px-3 py-2.5"
+							>
+								<div className="min-w-0">
+									<div className="text-sm text-on-surface">{info?.label || name}</div>
+									{info?.description && (
+										<div className="mt-0.5 text-xs leading-relaxed text-on-surface-muted">
+											{clamp(info.description, 110)}
+										</div>
+									)}
+									<div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-ghost">
+										{info?.source && (
+											<span className="border border-border px-1.5 py-0.5">{info.source}</span>
+										)}
+										{globallyOff && <span className="text-warning-300">off globally</span>}
+										{!globallyOff && repoEnabled.has(name) && (
+											<span className="text-info-300">repo override: on</span>
+										)}
+										<button
+											type="button"
+											disabled={pending}
+											onClick={() => setConfigDisabled.mutate({ name, disabled: !globallyOff })}
+											className="underline decoration-dotted underline-offset-2 hover:text-primary-400"
+										>
+											{globallyOff ? "Enable everywhere" : "Disable everywhere"}
+										</button>
 									</div>
-								)}
-								<div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-ghost">
-									{info?.source && (
-										<span className="border border-border px-1.5 py-0.5">{info.source}</span>
-									)}
-									{globallyOff && <span className="text-warning-300">off globally</span>}
-									{!globallyOff && repoEnabled.has(name) && (
-										<span className="text-info-300">repo override: on</span>
-									)}
-									<button
-										type="button"
-										disabled={pending}
-										onClick={() => setConfigDisabled.mutate({ name, disabled: !globallyOff })}
-										className="underline decoration-dotted underline-offset-2 hover:text-primary-400"
-									>
-										{globallyOff ? "Enable everywhere" : "Disable everywhere"}
-									</button>
 								</div>
+								<Switch
+									name={`skill-${name}`}
+									checked={repoOn}
+									onChange={(value) => setDisabled.mutate({ name, disabled: !value })}
+								/>
 							</div>
-							<Switch
-								name={`skill-${name}`}
-								checked={repoOn}
-								onChange={(value) => setDisabled.mutate({ name, disabled: !value })}
-							/>
-						</div>
-					);
-				})}
-			</div>
-			{byName.size > 4 && (
-				<button
-					type="button"
-					onClick={() => setExpanded((value) => !value)}
-					className="mt-2 self-start text-xs text-primary-400 underline decoration-dotted underline-offset-2 hover:text-primary-300"
-				>
-					{expanded ? "Collapse skills" : `Show all ${byName.size} skills`}
-				</button>
+						);
+					})}
+				</div>
 			)}
 			{error && <p className="mt-2 text-xs text-danger-400">{errorLabel(error)}</p>}
 		</section>
