@@ -90,7 +90,7 @@ func (u *ProjectUsecase) List(ctx context.Context) ([]dto.ProjectResponse, error
 
 	out := make([]dto.ProjectResponse, 0, len(projects))
 	for _, project := range projects {
-		out = append(out, u.response(project))
+		out = append(out, u.response(ctx, project))
 	}
 	return out, nil
 }
@@ -180,12 +180,12 @@ func (u *ProjectUsecase) SetAgent(ctx context.Context, id string, agent string) 
 	upstream, workspaceID, err := u.liveWorkspace(ctx, *project)
 	if err != nil {
 		slog.Warn("Stored the agent without reaching crush", "project", id, "error", err)
-		return u.response(*project), nil
+		return u.response(ctx, *project), nil
 	}
 	if err := u.workspaces.SetMainAgent(ctx, upstream, workspaceID, agent); err != nil {
 		slog.Warn("Stored the agent without reaching crush", "project", id, "error", err)
 	}
-	return u.response(*project), nil
+	return u.response(ctx, *project), nil
 }
 
 // SetPermissionSkip stores the project's workspace-level auto-approve
@@ -208,13 +208,13 @@ func (u *ProjectUsecase) SetPermissionSkip(ctx context.Context, id string, skip 
 	if err != nil {
 		slog.Warn("Stored the permission skip without reaching crush",
 			"project", id, "error", err)
-		return u.response(*project), nil
+		return u.response(ctx, *project), nil
 	}
 	if err := u.workspaces.SetPermissionSkip(ctx, upstream, workspaceID, skip); err != nil {
 		slog.Warn("Stored the permission skip without reaching crush",
 			"project", id, "error", err)
 	}
-	return u.response(*project), nil
+	return u.response(ctx, *project), nil
 }
 
 // applyPermissionSkip replays the persisted default onto a workspace
@@ -277,6 +277,26 @@ func (u *ProjectUsecase) liveWorkspace(ctx context.Context, project domain.Proje
 	return upstream, workspaceID, nil
 }
 
+// ReconcileInterruptedClones closes rows whose clone callback died with
+// the previous API process. The clone cannot be resumed or completed
+// retroactively with certainty, so make the row explicitly retryable
+// instead of leaving it in the cloning state forever.
+func (u *ProjectUsecase) ReconcileInterruptedClones(ctx context.Context) error {
+	projects, err := u.projects.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, project := range projects {
+		if project.Status != domain.ProjectStatusCloning {
+			continue
+		}
+		if err := u.projects.SetStatus(ctx, project.ID, domain.ProjectStatusError, "clone interrupted by an api restart — delete and re-add the project"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (u *ProjectUsecase) createClone(ctx context.Context, req dto.CreateProjectRequest) (CreateResult, error) {
 	normalized, slug, err := cloner.NormalizeRepoURL(req.RepoURL)
 	if err != nil {
@@ -327,7 +347,7 @@ func (u *ProjectUsecase) createClone(ctx context.Context, req dto.CreateProjectR
 		return CreateResult{}, err
 	}
 
-	return CreateResult{Project: u.response(project), Cloning: true}, nil
+	return CreateResult{Project: u.response(ctx, project), Cloning: true}, nil
 }
 
 func (u *ProjectUsecase) createLink(ctx context.Context, req dto.CreateProjectRequest) (CreateResult, error) {
@@ -358,7 +378,7 @@ func (u *ProjectUsecase) createLink(ctx context.Context, req dto.CreateProjectRe
 		return CreateResult{}, err
 	}
 
-	return CreateResult{Project: u.response(project)}, nil
+	return CreateResult{Project: u.response(ctx, project)}, nil
 }
 
 func (u *ProjectUsecase) createExternal(ctx context.Context, req dto.CreateProjectRequest) (CreateResult, error) {
@@ -384,15 +404,15 @@ func (u *ProjectUsecase) createExternal(ctx context.Context, req dto.CreateProje
 		return CreateResult{}, err
 	}
 
-	return CreateResult{Project: u.response(project)}, nil
+	return CreateResult{Project: u.response(ctx, project)}, nil
 }
 
-func (u *ProjectUsecase) response(project domain.Project) dto.ProjectResponse {
+func (u *ProjectUsecase) response(ctx context.Context, project domain.Project) dto.ProjectResponse {
 	response := dto.ProjectResponse{
 		ID:             project.ID,
 		Name:           project.Name,
 		Mode:           string(project.Mode),
-		Status:         u.effectiveStatus(project),
+		Status:         u.effectiveStatus(ctx, project),
 		PermissionSkip: project.PermissionSkip,
 		Agent:          project.Agent,
 	}
@@ -418,9 +438,16 @@ func (u *ProjectUsecase) response(project domain.Project) dto.ProjectResponse {
 // runtime view. A ready project reports what the manager observes: `up` when
 // the upstream answers a health check, `down` for an unreachable external
 // server or a managed one that has not spawned yet.
-func (u *ProjectUsecase) effectiveStatus(project domain.Project) string {
+func (u *ProjectUsecase) effectiveStatus(ctx context.Context, project domain.Project) string {
 	if project.Status != domain.ProjectStatusReady {
 		return string(project.Status)
+	}
+	// External upstreams have no child process to inspect. Ensure is
+	// side-effect free for them — it records the registry upstream in the
+	// manager and probes it — so use it to seed runtime state after an API
+	// restart before reading the cached live status.
+	if project.Mode == domain.ProjectModeExternal {
+		_, _ = u.proc.Ensure(ctx, project)
 	}
 	return string(u.proc.LiveStatus(project.ID))
 }

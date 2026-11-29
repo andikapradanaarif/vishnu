@@ -581,6 +581,38 @@ func TestExternalStatusFollowsReachability(t *testing.T) {
 	}
 }
 
+func TestReconcileInterruptedClonesMarksOrphansRetryable(t *testing.T) {
+	repo := newFakeRepo()
+	cloning := &domain.Project{
+		ID:     uuid.NewString(),
+		Name:   "clone",
+		Mode:   domain.ProjectModeManaged,
+		Status: domain.ProjectStatusCloning,
+	}
+	ready := &domain.Project{
+		ID:     uuid.NewString(),
+		Name:   "ready",
+		Mode:   domain.ProjectModeManaged,
+		Status: domain.ProjectStatusReady,
+	}
+	repo.projects[cloning.ID] = cloning
+	repo.projects[ready.ID] = ready
+	usecase := newUsecase(repo, &fakeProc{}, &fakeCloner{}, &fakeWorkspaces{})
+
+	if err := usecase.ReconcileInterruptedClones(context.Background()); err != nil {
+		t.Fatalf("reconcile clones: %v", err)
+	}
+	if got := repo.projects[cloning.ID].Status; got != domain.ProjectStatusError {
+		t.Fatalf("orphaned clone has status %q, want error", got)
+	}
+	if repo.projects[cloning.ID].Error == nil {
+		t.Fatal("orphaned clone must carry an actionable error message")
+	}
+	if got := repo.projects[ready.ID].Status; got != domain.ProjectStatusReady {
+		t.Fatalf("ready project changed to %q", got)
+	}
+}
+
 // A workspace is re-created from scratch every time the crush server
 // recycles (the last browser tab closing is enough), and crush keeps the
 // auto-approve flag in memory only. Replaying the persisted default is

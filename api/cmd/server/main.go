@@ -68,6 +68,10 @@ func main() {
 	}
 
 	projects := usecase.NewProjectUsecase(repositories.Project, manager, clonerClient, crush)
+	if err := projects.ReconcileInterruptedClones(context.Background()); err != nil {
+		slog.Error("Failed to reconcile interrupted project clones", "error", err)
+		os.Exit(1)
+	}
 	projectHandler := handler.NewProjectHandler(projects)
 	authHandler := handler.NewAuthHandler(auth)
 	userHandler := handler.NewUserHandler(auth)
