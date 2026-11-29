@@ -24,6 +24,12 @@ type Proxy struct {
 func NewProxy() *Proxy {
 	return &Proxy{
 		client: &http.Client{
+			// A registered upstream is a routing destination, not permission
+			// to browse elsewhere. Pass redirects back to the browser instead
+			// of letting an external project turn the proxy into an SSRF hop.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 			Transport: &http.Transport{
 				Proxy:               http.ProxyFromEnvironment,
 				MaxIdleConnsPerHost: 16,

@@ -38,3 +38,24 @@ func TestProxyForwardPreservesEscapedPathSegments(t *testing.T) {
 		t.Fatalf("upstream received query %q", gotRawQuery)
 	}
 }
+
+func TestProxyForwardDoesNotFollowRedirects(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://169.254.169.254/latest/meta-data", http.StatusFound)
+	}))
+	defer server.Close()
+
+	resp, err := NewProxy().Forward(context.Background(), server.URL, http.MethodGet, "/v1/workspaces", nil, nil)
+	if err != nil {
+		t.Fatalf("forward: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("got status %d, want the upstream redirect passed through", resp.StatusCode)
+	}
+	if location := resp.Header.Get("Location"); location != "http://169.254.169.254/latest/meta-data" {
+		t.Fatalf("got redirect location %q", location)
+	}
+}

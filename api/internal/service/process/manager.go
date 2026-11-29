@@ -150,7 +150,11 @@ func (m *Manager) Ensure(ctx context.Context, project domain.Project) (string, e
 			return "", fmt.Errorf("%w: %s", ErrUnreachable, upstream)
 		}
 		if !m.healthy(ctx, upstream) {
-			m.markUnhealthy(e)
+			// A caller-cancelled probe proves nothing about the upstream;
+			// negative-caching it would briefly mark a healthy remote down.
+			if ctx.Err() == nil {
+				m.markUnhealthy(e)
+			}
 			return "", fmt.Errorf("%w: %s", ErrUnreachable, upstream)
 		}
 		m.markHealthy(e)

@@ -229,6 +229,32 @@ func TestEnsureExternalNegativeCachesAFailedProbe(t *testing.T) {
 	}
 }
 
+func TestEnsureExternalDoesNotNegativeCacheACancelledProbe(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	manager := NewManager(Options{HealthCacheTTL: time.Minute, HealthTimeout: 50 * time.Millisecond})
+	upstream := server.URL
+	project := domain.Project{
+		ID:       "external-cancelled",
+		Mode:     domain.ProjectModeExternal,
+		Upstream: &upstream,
+		Status:   domain.ProjectStatusReady,
+	}
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := manager.Ensure(cancelled, project); err == nil {
+		t.Fatal("a cancelled probe must fail")
+	}
+
+	if _, err := manager.Ensure(context.Background(), project); err != nil {
+		t.Fatalf("the cancelled probe was negative-cached; follow-up failed: %v", err)
+	}
+}
+
 func TestEnsureRejectsAProjectWithoutAPort(t *testing.T) {
 	manager := NewManager(Options{})
 	project := domain.Project{ID: "noport", Name: "noport", Mode: domain.ProjectModeManaged}
