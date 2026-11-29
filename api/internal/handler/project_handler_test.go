@@ -137,7 +137,7 @@ func TestCreateProjectMapsDomainErrorsToStatuses(t *testing.T) {
 		{"unknown id", errs.ErrProjectNotFound, fiber.StatusNotFound, "not_found"},
 		{"unreachable repo", cloner.ErrRepoUnreachable, fiber.StatusForbidden, "repository_unreachable"},
 		{"unsupported repo", cloner.ErrUnsupportedRepo, fiber.StatusBadRequest, "invalid_request"},
-		{"invalid path", errs.ErrInvalidPath, fiber.StatusBadRequest, "invalid_request"},
+		{"invalid path", errs.ErrInvalidPath, fiber.StatusBadRequest, "invalid_path"},
 		{"spawn timeout", process.ErrHealthTimeout, fiber.StatusBadGateway, "crush_unreachable"},
 	}
 

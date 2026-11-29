@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { eventsClient, sessionsClient } from "@/services/api";
 import { pendingStore } from "@/services/pendingStore";
 import type {
 	AgentEvent,
@@ -13,8 +12,10 @@ import type {
 	QuestionRequest,
 	RunComplete,
 	Session,
+	WorkspacePermissionMode,
 } from "@vishnu/api-contract";
 import { queryKeys, useSessions } from "@/hooks/queries";
+import { useCrushClients } from "@/hooks/useCrushClients";
 
 /**
  * Attaches the workspace SSE stream and fans events out to the query
@@ -26,6 +27,7 @@ import { queryKeys, useSessions } from "@/hooks/queries";
  * its current session (permissions have a pending GET; questions don't).
  */
 export function useCrushEvents(workspaceId: string | undefined, sessionId?: string) {
+	const clients = useCrushClients();
 	const queryClient = useQueryClient();
 	const router = useRouter();
 	const sessions = useSessions(workspaceId);
@@ -61,14 +63,14 @@ export function useCrushEvents(workspaceId: string | undefined, sessionId?: stri
 			snapshots.clear();
 		};
 
-		const es = new EventSource(eventsClient.url(workspaceId));
+		const es = new EventSource(clients.eventsClient.url(workspaceId));
 		es.onopen = () => {
 			pendingStore.setConn("open");
 			// Re-report the viewed session — required after crush closed a
 			// lagging stream for pending question batches to be re-delivered.
 			// Best-effort: a not-yet-attached client is refused server-side.
 			if (sessionId) {
-				void sessionsClient.setCurrent(workspaceId, sessionId).catch(() => {});
+				void clients.sessionsClient.setCurrent(workspaceId, sessionId).catch(() => {});
 			}
 			// Catch up after a reconnect: runs continue server-side while
 			// the tab is suspended, so the stream alone may have missed
@@ -114,7 +116,11 @@ export function useCrushEvents(workspaceId: string | undefined, sessionId?: stri
 			if (envelope.type === "message") {
 				const message = wrapped as Message;
 				if (!message?.session_id) return;
-				if (inner?.type !== "deleted") pendingStore.setBusy(message.session_id, true);
+				// `/shell` persists its output as a user message, but it is
+				// not an agent run and has no run_complete counterpart.
+				if (inner?.type !== "deleted" && !isShellCommandOnly(message)) {
+					pendingStore.setBusy(message.session_id, true);
+				}
 				// Other sessions load their history when opened.
 				if (message.session_id !== sessionId) return;
 				if (inner?.type === "deleted") {
@@ -137,7 +143,16 @@ export function useCrushEvents(workspaceId: string | undefined, sessionId?: stri
 			clearTimeout(flushTimer);
 			pendingStore.setConn("closed");
 		};
-	}, [workspaceId, sessionId, queryClient]);
+	}, [workspaceId, sessionId, queryClient, clients]);
+}
+
+function isShellCommandOnly(message: Message): boolean {
+	return (
+		message.role === "user" &&
+		Array.isArray(message.parts) &&
+		message.parts.length > 0 &&
+		message.parts.every((part) => part.type === "shell_command")
+	);
 }
 
 function dispatch(
@@ -178,6 +193,17 @@ function dispatch(
 		case "permission_request":
 			pendingStore.addPermission(payload as PermissionRequest);
 			break;
+		case "permission_mode_changed": {
+			const mode = (payload as { mode?: WorkspacePermissionMode }).mode;
+			if (mode) {
+				queryClient.setQueryData(queryKeys.permissionsSkip(workspaceId), {
+					skip: mode !== "normal",
+				});
+			} else {
+				queryClient.invalidateQueries({ queryKey: queryKeys.permissionsSkip(workspaceId) });
+			}
+			break;
+		}
 		case "permission_notification": {
 			// A notification is also emitted when a request is raised
 			// (all three outcome flags false) — only a grant/deny, or an

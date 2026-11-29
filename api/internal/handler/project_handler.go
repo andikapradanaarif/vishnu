@@ -118,8 +118,9 @@ func errorJSON(c fiber.Ctx, status int, code, message string) error {
 
 func statusFor(err error) (int, string) {
 	switch {
+	case errors.Is(err, errs.ErrInvalidPath):
+		return fiber.StatusBadRequest, "invalid_path"
 	case errors.Is(err, errs.ErrInvalidProject),
-		errors.Is(err, errs.ErrInvalidPath),
 		errors.Is(err, errs.ErrInvalidUpstream),
 		errors.Is(err, cloner.ErrUnsupportedRepo):
 		return fiber.StatusBadRequest, "invalid_request"
