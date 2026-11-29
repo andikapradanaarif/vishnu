@@ -52,6 +52,10 @@ func main() {
 
 	var mailer usecase.Mailer = email.NewLogService()
 	if brevo, err := email.NewBrevoService(cfg); err != nil {
+		if cfg.Environment == "production" || cfg.Environment == "prod" {
+			slog.Error("Brevo must be configured in production so sign-in codes are never written to logs", "error", err)
+			os.Exit(1)
+		}
 		slog.Warn("Brevo is not configured — sign-in codes are logged instead", "error", err)
 	} else {
 		mailer = brevo
