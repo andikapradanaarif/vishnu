@@ -98,7 +98,7 @@ export function AddProjectDialog({ isOpen, onClose }: AddProjectDialogProps) {
 			isOpen={isOpen}
 			onClose={close}
 			title="New project"
-			titleClassName="font-display text-3xl"
+			titleClassName="font-display text-3xl! leading-none!"
 			containerClassName="mx-3 w-full max-w-xl"
 			className="w-full pixel-border bg-surface"
 		>
