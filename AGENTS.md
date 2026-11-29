@@ -67,7 +67,8 @@ destination, default `$VISHNU_DATA_DIR/projects`), `VISHNU_CRUSH_BIN`,
 (default false; true opts into crush v0.104's always-on explicit-server
 lifecycle instead of idle/workspace reaping),
 `BREVO_{API_KEY,API_URL,FROM_EMAIL,FROM_NAME}` (sign-in codes; when
-unconfigured the code is logged so local sign-in still works).
+unconfigured the code is logged in development so local sign-in still
+works, while production refuses to boot).
 
 Crush children need provider credentials or agent init 500s: compose
 mounts `~/.config/crush` + `~/.local/share/crush` (VISHNU_CRUSH_*_DIR,
@@ -129,7 +130,7 @@ slide forward on use, so revoking means deleting the row.
   `POST …/permissions/mode` (`normal`|`yolo`|`sysadmin`) replaced
   `/permissions/skip`; the current mode rides the workspace resource as
   `permission_mode` (no dedicated GET). vishnu maps its persisted
-  `permission_skip` bool → yolo/normal — note yolo changed in v0.101:
+  `permission_skip` bool → sysadmin/normal — note yolo changed in v0.101:
   it now *refuses* dangerous commands; `sysadmin` keeps the old
   approve-everything behavior. Session-scope
   `/sessions/{sid}/permissions/skip` is unchanged; session-runtime

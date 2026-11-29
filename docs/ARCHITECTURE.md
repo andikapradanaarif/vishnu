@@ -49,8 +49,8 @@ wire shapes. Wiring lives in `cmd/server/main.go`.
 | Route | Handler | Notes |
 | --- | --- | --- |
 | `GET /healthz` | inline | liveness — used by compose healthchecks and `deploy.sh` |
-| `POST /api/auth/request-otp` | `auth_handler` | always 200 — no email enumeration; mails a 10-min, 5-try, single-use code via Brevo (logs it when unconfigured) |
-| `POST /api/auth/verify` | `auth_handler` | sets `vishnu_session` cookie (HttpOnly, SameSite=Lax, Secure under `VISHNU_ENV=production`) |
+| `POST /api/auth/request-otp` | `auth_handler` | always 200 — no email enumeration; mails a 10-min, 5-try, single-use code via Brevo (logs it when unconfigured in development; production refuses to boot without Brevo) |
+| `POST /api/auth/verify` | `auth_handler` | sets `vishnu_session` cookie (HttpOnly, SameSite=Lax, Secure when the trusted proxy scheme is https) |
 | `POST /api/auth/logout` | `auth_handler` | revokes the session row |
 | `GET /api/auth/me` | `auth_handler` | current user |
 | `GET /api/projects` | `project_handler` | registry list |
@@ -140,7 +140,9 @@ that spawned it.
 - Users are an allowlist (`VISHNU_BOOTSTRAP_EMAIL` upserts the first
   admin at boot; `POST /api/users` adds more).
 - OTP codes: 10-minute expiry, 5 wrong attempts max, single-use, mailed
-  through Brevo (or logged when `BREVO_API_KEY` is unset — local dev).
+  through Brevo. In development an unconfigured mailer falls back to
+  logging the code; in production the API refuses to boot instead of
+  writing sign-in secrets to operational logs.
 - Auth sessions: stored hashed, sliding TTL (`VISHNU_SESSION_TTL`,
   720h default), revoked = row deleted.
 
@@ -245,9 +247,11 @@ while disconnected can't stick the spinner.
 ### API clients (`src/services/api.ts`)
 
 - `controlClient` → `/api` (auth, projects, users) — no `client_id`.
-- Per-domain crush clients bound to `/p/{pid}/v1`, rebound when the
-  selected project changes; `client_id` (a per-tab uuid,
-  `services/clientId.ts`) rides as `defaultQuery` so the server scopes
+- Per-domain crush clients are cached per project at `/p/{pid}/v1` and
+  resolved from the active route (`hooks/useCrushClients.ts`) — there is
+  no process-wide rebound client for loader/preload races to corrupt;
+  `client_id` (a per-tab uuid, `services/clientId.ts`) rides as
+  `defaultQuery` so the server scopes
   prompt delivery.
 - All fetches use `credentials: "include"` — same-origin cookie today,
   cross-origin deployment tomorrow.
@@ -343,8 +347,8 @@ automatic rollback on failure (also `--force-recreate`).
 | `VISHNU_PORT_START` | `9201` | first child port |
 | `VISHNU_BOOTSTRAP_EMAIL` | unset | first admin, upserted at boot |
 | `VISHNU_SESSION_TTL` | `720h` | auth session life |
-| `BREVO_API_KEY`/`API_URL`/`FROM_EMAIL`/`FROM_NAME` | —/`api.brevo.com`/—/— | OTP delivery; unset → codes logged |
-| `VISHNU_EMAIL_TIMEOUT` / `VISHNU_ENV` | `10s`/`development` | mail timeout / `production`→Secure cookies |
+| `BREVO_API_KEY`/`API_URL`/`FROM_EMAIL`/`FROM_NAME` | —/`api.brevo.com`/—/— | OTP delivery; unset → codes logged in development, startup failure in production |
+| `VISHNU_EMAIL_TIMEOUT` / `VISHNU_ENV` | `10s`/`development` | mail timeout / environment mode |
 | `VISHNU_TEST_DB_DSN` | unset | enables repository tests |
 
 Compose-level (`api/deploy/.env`): `VISHNU_HOST_PORT` (web publish),
@@ -360,7 +364,9 @@ Compose-level (`api/deploy/.env`): `VISHNU_HOST_PORT` (web publish),
 - `EventSource` can't send headers → project routing and `client_id`
   live in the URL; auth rides on the HttpOnly cookie.
 - OTP flow can't enumerate users (uniform 200s); cookies go `Secure`
-  under `VISHNU_ENV=production`.
+  when the trusted proxy-reported scheme is https. nginx forwards the
+  edge proxy's `X-Forwarded-Proto`, and Fiber trusts forwarded headers
+  only from loopback/private proxy addresses.
 - GitHub SSH host keys baked into the image — no dependence on host
   `known_hosts`; git creds mounted read-only.
 
