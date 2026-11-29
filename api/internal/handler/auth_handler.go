@@ -21,12 +21,24 @@ type AuthService interface {
 }
 
 type AuthHandler struct {
-	auth AuthService
+	auth             AuthService
+	otpIPLimiter     *fixedWindowLimiter
+	otpGlobalLimiter *fixedWindowLimiter
 }
 
 func NewAuthHandler(auth AuthService) *AuthHandler {
-	return &AuthHandler{auth: auth}
+	return &AuthHandler{
+		auth:             auth,
+		otpIPLimiter:     newFixedWindowLimiter(otpRequestsPerIP, otpRateWindow),
+		otpGlobalLimiter: newFixedWindowLimiter(otpRequestsGlobal, otpRateWindow),
+	}
 }
+
+const (
+	otpRateWindow     = time.Minute
+	otpRequestsPerIP  = 10
+	otpRequestsGlobal = 60
+)
 
 func (h *AuthHandler) Register(app *fiber.App) {
 	app.Post("/api/auth/request-otp", h.RequestOTP)
@@ -56,6 +68,13 @@ func (h *AuthHandler) RequestOTP(c fiber.Ctx) error {
 	var req requestOTPRequest
 	if err := c.Bind().Body(&req); err != nil {
 		return errorJSON(c, fiber.StatusBadRequest, "invalid_request", "malformed request body")
+	}
+
+	// Keep the response indistinguishable when throttled: request-otp is
+	// deliberately oracle-free, so abuse resistance must not reveal whether
+	// an address exists or whether a mail was actually dispatched.
+	if !h.otpGlobalLimiter.allow("global") || !h.otpIPLimiter.allow(c.IP()) {
+		return c.JSON(fiber.Map{"message": "if that address is registered, a code is on its way"})
 	}
 
 	if err := h.auth.RequestOTP(c.RequestCtx(), req.Email); err != nil {

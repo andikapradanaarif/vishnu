@@ -16,16 +16,18 @@ import (
 )
 
 type fakeAuth struct {
-	requestErr error
-	token      string
-	user       *domain.User
-	verifyErr  error
-	logoutErr  error
-	meUser     *domain.User
-	meErr      error
+	requestErr   error
+	requestCount int
+	token        string
+	user         *domain.User
+	verifyErr    error
+	logoutErr    error
+	meUser       *domain.User
+	meErr        error
 }
 
 func (f *fakeAuth) RequestOTP(context.Context, string) error {
+	f.requestCount++
 	return f.requestErr
 }
 
@@ -86,6 +88,25 @@ func TestRequestOTPRejectsMalformedBodies(t *testing.T) {
 	resp, body := post(t, app, "/api/auth/request-otp", "{")
 	if resp.StatusCode != fiber.StatusBadRequest || !strings.Contains(body, "invalid_request") {
 		t.Fatalf("got %d %s, want 400 invalid_request", resp.StatusCode, body)
+	}
+}
+
+func TestRequestOTPRateLimitSkipsDeliverySilently(t *testing.T) {
+	auth := &fakeAuth{}
+	handler := NewAuthHandler(auth)
+	handler.otpIPLimiter = newFixedWindowLimiter(2, time.Minute)
+	handler.otpGlobalLimiter = newFixedWindowLimiter(10, time.Minute)
+	app := fiber.New()
+	handler.Register(app)
+
+	for range 3 {
+		resp, body := post(t, app, "/api/auth/request-otp", `{"email":"owner@example.com"}`)
+		if resp.StatusCode != fiber.StatusOK || !strings.Contains(body, "a code is on its way") {
+			t.Fatalf("got %d %s, want the uniform accepted response", resp.StatusCode, body)
+		}
+	}
+	if auth.requestCount != 2 {
+		t.Fatalf("auth usecase got %d requests, want only the first two through the limiter", auth.requestCount)
 	}
 }
 
