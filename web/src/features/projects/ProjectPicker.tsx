@@ -217,7 +217,7 @@ export function ProjectPicker({ onSelect, onLogout }: ProjectPickerProps) {
 				isOpen={!!pendingDelete}
 				onClose={() => setPendingDelete(undefined)}
 				title={pendingDelete ? `Delete ${pendingDelete.name}?` : "Delete project?"}
-				titleClassName="font-display text-2xl"
+				titleClassName="font-display text-3xl"
 				containerClassName="mx-3 w-full max-w-md"
 				className="w-full pixel-border bg-surface"
 			>
