@@ -475,6 +475,46 @@ func getenvBool(key string, fallback bool) bool {
 	return fallback
 }
 
+var crushChildEnvExact = map[string]bool{
+	"PATH":            true,
+	"HOME":            true,
+	"USER":            true,
+	"LOGNAME":         true,
+	"SHELL":           true,
+	"TMPDIR":          true,
+	"LANG":            true,
+	"TERM":            true,
+	"COLORTERM":       true,
+	"XDG_CONFIG_HOME": true,
+	"XDG_DATA_HOME":   true,
+	"XDG_CACHE_HOME":  true,
+	"XDG_RUNTIME_DIR": true,
+	"SSH_AUTH_SOCK":   true,
+	"SSH_ASKPASS":     true,
+	"HTTP_PROXY":      true,
+	"HTTPS_PROXY":     true,
+	"NO_PROXY":        true,
+	"http_proxy":      true,
+	"https_proxy":     true,
+	"no_proxy":        true,
+	"SSL_CERT_FILE":   true,
+	"SSL_CERT_DIR":    true,
+}
+
+// crushChildEnvKey allowlists the small environment surface a crush child
+// and its subprocesses need. In particular the control plane's DB_*, BREVO_*
+// and VISHNU_* secrets must never become visible to `/shell env`, repository
+// build hooks, or a prompt-injected agent. CRUSH_* remains allowed because
+// that is the supported way to pass provider credentials to the engine.
+func crushChildEnvKey(key string) bool {
+	if crushChildEnvExact[key] {
+		return true
+	}
+	return strings.HasPrefix(key, "LC_") ||
+		strings.HasPrefix(key, "CRUSH_") ||
+		strings.HasPrefix(key, "GIT_")
+}
+
 // crushChildEnv isolates lifecycle overrides from the parent environment.
 // Crush v0.104 treats a directly started `crush server` as explicit: it
 // never goes idle and keeps workspaces (and their unwatched runs) open
@@ -486,7 +526,9 @@ func crushChildEnv(base []string, headless bool, detachGraceSeconds int) []strin
 	env := make([]string, 0, len(base)+2)
 	for _, kv := range base {
 		key, _, _ := strings.Cut(kv, "=")
-		if key == "CRUSH_SPAWNED_SERVER" || key == "CRUSH_SERVER_DETACH_GRACE" {
+		if !crushChildEnvKey(key) ||
+			key == "CRUSH_SPAWNED_SERVER" ||
+			key == "CRUSH_SERVER_DETACH_GRACE" {
 			continue
 		}
 		env = append(env, kv)

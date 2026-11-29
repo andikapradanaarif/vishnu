@@ -90,6 +90,44 @@ func TestCrushChildEnvLifecycleModes(t *testing.T) {
 	}
 }
 
+func TestCrushChildEnvAllowlistDropsControlPlaneSecrets(t *testing.T) {
+	base := []string{
+		"PATH=/bin",
+		"HOME=/home/vishnu",
+		"SSH_AUTH_SOCK=/tmp/agent.sock",
+		"LC_ALL=C.UTF-8",
+		"CRUSH_OPENAI_API_KEY=provider-key",
+		"GIT_SSH_COMMAND=ssh -i /key",
+		"HTTPS_PROXY=http://proxy:3128",
+		"DB_PASS=postgres-secret",
+		"BREVO_API_KEY=mail-secret",
+		"VISHNU_SESSION_TTL=720h",
+		"RANDOM_PARENT_SECRET=secret",
+	}
+
+	env := crushChildEnv(base, false, 120)
+	for _, kv := range env {
+		key, _, _ := strings.Cut(kv, "=")
+		switch key {
+		case "DB_PASS", "BREVO_API_KEY", "VISHNU_SESSION_TTL", "RANDOM_PARENT_SECRET":
+			t.Fatalf("control-plane secret %q leaked into the child environment", key)
+		}
+	}
+	for _, want := range []string{
+		"PATH=/bin",
+		"HOME=/home/vishnu",
+		"SSH_AUTH_SOCK=/tmp/agent.sock",
+		"LC_ALL=C.UTF-8",
+		"CRUSH_OPENAI_API_KEY=provider-key",
+		"GIT_SSH_COMMAND=ssh -i /key",
+		"HTTPS_PROXY=http://proxy:3128",
+	} {
+		if countEnvValue(env, want) != 1 {
+			t.Fatalf("child environment missing %q: %v", want, env)
+		}
+	}
+}
+
 func TestLoadOptionsReadsHeadlessMode(t *testing.T) {
 	t.Setenv("VISHNU_CRUSH_HEADLESS", "true")
 	if !LoadOptions().Headless {
