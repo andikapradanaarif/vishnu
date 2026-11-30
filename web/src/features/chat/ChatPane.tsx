@@ -79,6 +79,7 @@ export function ChatPane({ wid, sid }: ChatPaneProps) {
 	const reauth = reauthBySid[sid];
 	const todos = sessions?.find((s) => s.id === sid)?.todos;
 	const doneCount = todos?.filter((t) => t.status === "completed").length ?? 0;
+	const hasIncompleteTodos = todos?.some((t) => t.status !== "completed") ?? false;
 
 	const status = (
 		<div className="flex flex-col gap-3 pt-4">
@@ -159,7 +160,7 @@ export function ChatPane({ wid, sid }: ChatPaneProps) {
 
 	const activity = (
 		<div className="flex flex-col gap-3 pb-4">
-			{todos && todos.length > 0 && (
+			{todos && hasIncompleteTodos && (
 				<details className="group border-2 border-border bg-surface" open={busy[sid]}>
 					<summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 select-none [&::-webkit-details-marker]:hidden">
 						<Icon

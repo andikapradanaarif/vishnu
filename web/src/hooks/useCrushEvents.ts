@@ -166,13 +166,15 @@ function dispatch(
 		case "session": {
 			const s = payload as Session;
 			if (!s?.id) break;
+			const normalized = { ...s, todos: s.todos ?? [] };
 			queryClient.setQueryData<Session[]>(queryKeys.sessions(workspaceId), (old) => {
 				const next = old ?? [];
-				const i = next.findIndex((x) => x.id === s.id);
-				if (innerType === "deleted") return i === -1 ? next : next.filter((x) => x.id !== s.id);
-				if (i === -1) return [...next, s];
+				const i = next.findIndex((x) => x.id === normalized.id);
+				if (innerType === "deleted")
+					return i === -1 ? next : next.filter((x) => x.id !== normalized.id);
+				if (i === -1) return [...next, normalized];
 				const copy = [...next];
-				copy[i] = { ...copy[i], ...s };
+				copy[i] = { ...copy[i], ...normalized };
 				return copy;
 			});
 			break;
