@@ -389,18 +389,45 @@ func TestCreateExternalRejectsAnInvalidUpstream(t *testing.T) {
 	}
 }
 
-func TestCreateRequiresExactlyOneSource(t *testing.T) {
+func TestCreateRejectsInvalidSourceCombinations(t *testing.T) {
 	usecase := newUsecase(newFakeRepo(), &fakeProc{}, &fakeCloner{}, &fakeWorkspaces{})
 
 	for _, req := range []dto.CreateProjectRequest{
 		{},
 		{RepoURL: "owner/repo", Path: "/tmp"},
-		{Path: "/tmp", Upstream: "http://127.0.0.1:9119"},
+		{RepoURL: "owner/repo", Upstream: "http://127.0.0.1:9119"},
 		{RepoURL: "owner/repo", Path: "/tmp", Upstream: "http://127.0.0.1:9119"},
 	} {
 		if _, err := usecase.Create(context.Background(), req); !errors.Is(err, errs.ErrInvalidProject) {
 			t.Fatalf("expected ErrInvalidProject for %+v, got %v", req, err)
 		}
+	}
+}
+
+func TestCreateExternalPinsAWorkspacePath(t *testing.T) {
+	usecase := newUsecase(newFakeRepo(), &fakeProc{}, &fakeCloner{}, &fakeWorkspaces{})
+
+	// upstream+path is the one multi-source combination with a meaning:
+	// the path pins which of the server's workspaces is this project.
+	result, err := usecase.Create(context.Background(), dto.CreateProjectRequest{
+		Upstream: "http://127.0.0.1:9119",
+		Path:     "/srv/code",
+	})
+	if err != nil {
+		t.Fatalf("create external with a pinned path: %v", err)
+	}
+	if result.Project.Path != "/srv/code" {
+		t.Fatalf("got path %q, want the pinned workspace path stored", result.Project.Path)
+	}
+	if result.Project.Mode != string(domain.ProjectModeExternal) {
+		t.Fatalf("got mode %q, want external", result.Project.Mode)
+	}
+
+	if _, err := usecase.Create(context.Background(), dto.CreateProjectRequest{
+		Upstream: "http://127.0.0.1:9119",
+		Path:     "relative/code",
+	}); !errors.Is(err, errs.ErrInvalidPath) {
+		t.Fatalf("expected ErrInvalidPath for a relative pin, got %v", err)
 	}
 }
 

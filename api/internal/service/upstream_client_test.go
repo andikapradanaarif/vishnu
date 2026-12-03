@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -46,5 +47,79 @@ func TestSetPermissionSkipMapsLegacyBoolToPermissionMode(t *testing.T) {
 				t.Fatalf("got mode %q, want %q", gotMode, tc.mode)
 			}
 		})
+	}
+}
+
+func workspacesServer(t *testing.T, listBody string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces" {
+			_, _ = w.Write([]byte(listBody))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestEnsureWorkspaceAdoptsTheOnlyWorkspaceOfAnExternalServer(t *testing.T) {
+	t.Parallel()
+
+	server := workspacesServer(t, `[{"id":"workspace-1","path":"/srv/code"}]`)
+	id, err := NewCrushClient().EnsureWorkspace(context.Background(), server.URL, "", false)
+	if err != nil {
+		t.Fatalf("ensure workspace: %v", err)
+	}
+	if id != "workspace-1" {
+		t.Fatalf("got workspace id %q", id)
+	}
+}
+
+// Adopting workspaces[0] here would silently route the project into
+// whichever workspace the server happened to list first.
+func TestEnsureWorkspaceRefusesAnAmbiguousExternalServer(t *testing.T) {
+	t.Parallel()
+
+	server := workspacesServer(t, `[
+		{"id":"workspace-1","path":"/srv/one"},
+		{"id":"workspace-2","path":"/srv/two"}
+	]`)
+	_, err := NewCrushClient().EnsureWorkspace(context.Background(), server.URL, "", false)
+	if err == nil {
+		t.Fatal("expected an ambiguity error for a multi-workspace server")
+	}
+	if !strings.Contains(err.Error(), "2 workspaces") {
+		t.Fatalf("got %v, want the error to name the workspace count", err)
+	}
+}
+
+func TestEnsureWorkspaceMatchesAPinnedPathOnAMultiWorkspaceServer(t *testing.T) {
+	t.Parallel()
+
+	server := workspacesServer(t, `[
+		{"id":"workspace-1","path":"/srv/one"},
+		{"id":"workspace-2","path":"/srv/two"}
+	]`)
+	id, err := NewCrushClient().EnsureWorkspace(context.Background(), server.URL, "/srv/two", false)
+	if err != nil {
+		t.Fatalf("ensure workspace: %v", err)
+	}
+	if id != "workspace-2" {
+		t.Fatalf("got workspace id %q, want the pinned match", id)
+	}
+}
+
+func TestEnsureWorkspaceErrorsWhenThePinnedPathIsMissing(t *testing.T) {
+	t.Parallel()
+
+	server := workspacesServer(t, `[{"id":"workspace-1","path":"/srv/one"}]`)
+	_, err := NewCrushClient().EnsureWorkspace(context.Background(), server.URL, "/srv/elsewhere", false)
+	if err == nil {
+		t.Fatal("expected an error when no workspace matches the pinned path")
+	}
+	if !strings.Contains(err.Error(), "/srv/elsewhere") {
+		t.Fatalf("got %v, want the error to name the pinned path", err)
 	}
 }

@@ -39,6 +39,7 @@ export function AddProjectDialog({ isOpen, onClose }: AddProjectDialogProps) {
 	const [repoUrl, setRepoUrl] = useState("");
 	const [path, setPath] = useState("");
 	const [upstream, setUpstream] = useState("");
+	const [workspacePath, setWorkspacePath] = useState("");
 	const [fieldError, setFieldError] = useState<string>();
 	const [error, setError] = useState<string>();
 
@@ -48,6 +49,7 @@ export function AddProjectDialog({ isOpen, onClose }: AddProjectDialogProps) {
 		setRepoUrl("");
 		setPath("");
 		setUpstream("");
+		setWorkspacePath("");
 		setFieldError(undefined);
 		setError(undefined);
 	};
@@ -83,6 +85,14 @@ export function AddProjectDialog({ isOpen, onClose }: AddProjectDialogProps) {
 				return;
 			}
 			req.upstream = value;
+			const pin = workspacePath.trim();
+			if (pin) {
+				if (!pin.startsWith("/")) {
+					setFieldError("The workspace path must be absolute on the remote server.");
+					return;
+				}
+				req.path = pin;
+			}
 		}
 
 		setFieldError(undefined);
@@ -139,14 +149,24 @@ export function AddProjectDialog({ isOpen, onClose }: AddProjectDialogProps) {
 					)}
 
 					{source === "external" && (
-						<Input
-							name="upstream"
-							label="Upstream URL"
-							placeholder="http://127.0.0.1:9201"
-							value={upstream}
-							onChange={(event) => setUpstream(event.target.value)}
-							message="Vishnu proxies requests to it without managing its lifecycle."
-						/>
+						<div className="flex flex-col gap-3">
+							<Input
+								name="upstream"
+								label="Upstream URL"
+								placeholder="http://127.0.0.1:9201"
+								value={upstream}
+								onChange={(event) => setUpstream(event.target.value)}
+								message="Vishnu proxies requests to it without managing its lifecycle."
+							/>
+							<Input
+								name="workspace_path"
+								label="Workspace path (optional)"
+								placeholder="/srv/repos/my-project"
+								value={workspacePath}
+								onChange={(event) => setWorkspacePath(event.target.value)}
+								message="Required when the server hosts more than one workspace."
+							/>
+						</div>
 					)}
 				</div>
 

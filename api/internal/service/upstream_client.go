@@ -57,6 +57,12 @@ func NewCrushClient() *CrushClient {
 // projects own their crush server, so a missing workspace is created; external
 // servers are route-only, so vishnu reuses an existing workspace instead of
 // creating one behind the user's back.
+//
+// An external project without a pinned path only resolves when the server
+// exposes exactly one workspace. Adopting workspaces[0] from a multi-workspace
+// server would silently route the project into whichever workspace the server
+// happened to list first — the user must pin a workspace path on the project
+// instead.
 func (c *CrushClient) EnsureWorkspace(ctx context.Context, upstream, path string, create bool) (string, error) {
 	workspaces, err := c.listWorkspaces(ctx, upstream)
 	if err != nil {
@@ -67,11 +73,19 @@ func (c *CrushClient) EnsureWorkspace(ctx context.Context, upstream, path string
 			return workspace.ID, nil
 		}
 	}
-	if create {
-		return c.createWorkspace(ctx, upstream, path)
+	if path != "" {
+		if create {
+			return c.createWorkspace(ctx, upstream, path)
+		}
+		return "", fmt.Errorf("%w: %s has no workspace rooted at %s", ErrUpstreamBadResponse, upstream, path)
 	}
 	if len(workspaces) == 0 {
 		return "", fmt.Errorf("%w: %s has no workspaces", ErrUpstreamBadResponse, upstream)
+	}
+	if len(workspaces) > 1 {
+		return "", fmt.Errorf(
+			"%w: %s exposes %d workspaces and the project does not pin one — re-add the external project with the workspace path",
+			ErrUpstreamBadResponse, upstream, len(workspaces))
 	}
 	return workspaces[0].ID, nil
 }

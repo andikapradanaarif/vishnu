@@ -79,19 +79,22 @@ type CreateResult struct {
 }
 
 func (u *ProjectUsecase) Create(ctx context.Context, req dto.CreateProjectRequest) (CreateResult, error) {
-	switch countSources(req) {
-	case 1:
-	default:
-		return CreateResult{}, errs.ErrInvalidProject
-	}
+	repo := strings.TrimSpace(req.RepoURL) != ""
+	path := strings.TrimSpace(req.Path) != ""
+	upstream := strings.TrimSpace(req.Upstream) != ""
 
 	switch {
-	case strings.TrimSpace(req.RepoURL) != "":
+	case repo && !path && !upstream:
 		return u.createClone(ctx, req)
-	case strings.TrimSpace(req.Path) != "":
+	case !repo && path && !upstream:
 		return u.createLink(ctx, req)
-	default:
+	case !repo && upstream:
+		// An external project may additionally pin a workspace path — the
+		// only way to pick a project unambiguously on a multi-workspace
+		// server.
 		return u.createExternal(ctx, req)
+	default:
+		return CreateResult{}, errs.ErrInvalidProject
 	}
 }
 
@@ -429,6 +432,19 @@ func (u *ProjectUsecase) createExternal(ctx context.Context, req dto.CreateProje
 		Upstream: &upstream,
 		Status:   domain.ProjectStatusReady,
 	}
+
+	// An optional workspace path pins which of the server's workspaces is
+	// this project. It cannot be statted or canonicalized here — it lives
+	// on the external server — so it is matched verbatim against the
+	// workspace paths the server reports. Without it the project only
+	// resolves on a single-workspace server.
+	if path := strings.TrimSpace(req.Path); path != "" {
+		if !strings.HasPrefix(path, "/") {
+			return CreateResult{}, errs.ErrInvalidPath
+		}
+		project.Path = &path
+	}
+
 	if err := u.projects.Create(ctx, &project); err != nil {
 		return CreateResult{}, err
 	}
@@ -531,14 +547,4 @@ func (u *ProjectUsecase) createManaged(ctx context.Context, project *domain.Proj
 		}
 	}
 	return last
-}
-
-func countSources(req dto.CreateProjectRequest) int {
-	count := 0
-	for _, value := range []string{req.RepoURL, req.Path, req.Upstream} {
-		if strings.TrimSpace(value) != "" {
-			count++
-		}
-	}
-	return count
 }

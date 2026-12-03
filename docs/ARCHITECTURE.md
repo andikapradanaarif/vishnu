@@ -74,7 +74,7 @@ it cannot leak onto unrelated `/p…` paths.
 | --- | --- | --- |
 | `github` | `repo_url`, `name?` | `git ls-remote` access check → async clone into `VISHNU_PROJECTS_DIR` → status `cloning` → `ready`/`error`; API shutdown cancels in-flight clones; startup reconciles interrupted clones to `error` and removes clone-owned partial destinations |
 | `local` | `name`, `path` | `os.Stat`-validated directory, canonicalized through `filepath.EvalSymlinks` before storage (clone destinations use the canonical projects root too) so two spellings cannot share one `.crush` data dir, registered ready |
-| `remote` | `name`, `upstream` | external crush server — routed, never spawned/stopped |
+| `remote` | `name`, `upstream`, `path?` | external crush server — routed, never spawned/stopped; `path` pins which of the server's workspaces belongs to the project (must be absolute). A single-workspace server needs no pin; a multi-workspace server without one is rejected as ambiguous at ensure time rather than silently attaching to an arbitrary workspace |
 
 ### Crush process manager (`internal/service/process`)
 
