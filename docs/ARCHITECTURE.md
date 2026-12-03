@@ -353,7 +353,10 @@ hard-fail).
 `deploy/deploy.sh` (server): `git pull` → `docker compose pull` →
 migrate → `up -d --force-recreate` (required — re-pulled `:latest`
 keeps the old image otherwise) → `/healthz` through the web front →
-automatic rollback on failure (also `--force-recreate`).
+automatic rollback on failure (also `--force-recreate`). The rollback is
+an application rollback only: migrations run before the recreate and are
+never reversed, so a release whose migrations the previous build cannot
+tolerate needs a manual database restore, not this script.
 
 ### Runtime env (api)
 

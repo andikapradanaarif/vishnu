@@ -2,18 +2,27 @@
 # Deploy script for the Vishnu stack using Docker Compose and GHCR images.
 #
 # Usage:
-#   ./deploy/deploy.sh              # deploy :latest images
+#   ./deploy/deploy.sh              # deploy the configured tags (.env pins, else :latest)
 #   ./deploy/deploy.sh v1.2.3       # deploy a specific tag for both images
 #
 # Run from the api/ directory:
 #   cd api && ./deploy/deploy.sh
 #
 # What it does:
-#   1. Pull the vishnu-api and vishnu-web images from GHCR
-#   2. Run database migrations (api image's migrate entrypoint)
-#   3. Recreate the stack
-#   4. Health check through the web front (waits for /healthz)
-#   5. Roll back to the previous images if the health check fails
+#   1. Resolve the image tags the same way compose does (CLI arg > shell
+#      env > deploy/.env pins > latest) and export them, so every compose
+#      command below — migrate included — runs exactly those images.
+#   2. Snapshot the image IDs of the currently running containers for
+#      rollback (not the :latest tag, which the pull is about to move).
+#   3. Pull the resolved images from GHCR.
+#   4. Run database migrations (api image's migrate entrypoint).
+#   5. Recreate the stack and health-check /healthz through the web front.
+#   6. Roll back to the snapshot images if the health check fails.
+#
+# IMPORTANT — rollback covers the application images only. Database
+# migrations run before the recreate and are NOT reversed on rollback;
+# the previous app version must tolerate the newer schema. Never deploy
+# a destructive migration in the same release that depends on it.
 #
 # Prerequisites:
 #   - Docker Compose v2
@@ -23,45 +32,88 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ENV_FILE="$SCRIPT_DIR/.env"
 COMPOSE_FILE="$SCRIPT_DIR/docker-compose.prod.yml"
 API_IMAGE="ghcr.io/andikapradanaarif/vishnu-api"
 WEB_IMAGE="ghcr.io/andikapradanaarif/vishnu-web"
-TAG="${1:-latest}"
-HOST_PORT="${VISHNU_HOST_PORT:-8080}"
-HEALTH_URL="http://localhost:${HOST_PORT}/healthz"
 HEALTH_TIMEOUT=60  # seconds to wait for the health check
 
+# Read one key from deploy/.env (last occurrence wins, matching compose).
+# The file is deliberately NOT sourced: .env values are literal text to
+# compose, but a shell would expand $(...), backticks and quoting in
+# secrets like DB_PASS.
+env_value() {
+    grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- \
+        | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+}
+
+CLI_TAG="${1:-}"
+
+# Tag resolution precedence: CLI argument > shell environment > .env pin
+# > latest. Exporting the result makes compose interpolate exactly these
+# tags regardless of what the .env pins say — the script and compose can
+# no longer disagree about which image is being deployed.
+if [ -n "$CLI_TAG" ]; then
+    API_TAG="$CLI_TAG"
+    WEB_TAG="$CLI_TAG"
+else
+    API_TAG="${VISHNU_API_TAG:-$(env_value VISHNU_API_TAG)}"
+    WEB_TAG="${VISHNU_WEB_TAG:-$(env_value VISHNU_WEB_TAG)}"
+    API_TAG="${API_TAG:-latest}"
+    WEB_TAG="${WEB_TAG:-latest}"
+fi
+export VISHNU_API_TAG="$API_TAG"
+export VISHNU_WEB_TAG="$WEB_TAG"
+
+# Same resolution for the published web port, so the health check probes
+# the port compose actually publishes.
+HOST_PORT="${VISHNU_HOST_PORT:-$(env_value VISHNU_HOST_PORT)}"
+HOST_PORT="${HOST_PORT:-8080}"
+HEALTH_URL="http://localhost:${HOST_PORT}/healthz"
+
 echo "=== Vishnu Deploy ==="
-echo "Images: $API_IMAGE:$TAG, $WEB_IMAGE:$TAG"
+echo "Images: $API_IMAGE:$API_TAG, $WEB_IMAGE:$WEB_TAG"
 echo "Health URL: $HEALTH_URL"
 echo ""
 
-# --- 1. Save current image IDs for rollback ---
-OLD_API_ID=$(docker images --no-trunc -q "$API_IMAGE:latest" 2>/dev/null || echo "")
-OLD_WEB_ID=$(docker images --no-trunc -q "$WEB_IMAGE:latest" 2>/dev/null || echo "")
-[ -n "$OLD_API_ID" ] && docker tag "$API_IMAGE:latest" "$API_IMAGE:rollback" 2>/dev/null || true
-[ -n "$OLD_WEB_ID" ] && docker tag "$WEB_IMAGE:latest" "$WEB_IMAGE:rollback" 2>/dev/null || true
+compose() {
+    docker compose -f "$COMPOSE_FILE" "$@"
+}
 
-# --- 2. Pull new images ---
+# --- 1. Snapshot running image IDs for rollback ---
+# The rollback target is what the containers are actually running, not
+# the :latest tag — pulling below may move :latest to the new build, and
+# the containers may be running pinned tags that never were :latest.
+OLD_API_ID=""
+OLD_WEB_ID=""
+API_CONTAINER=$(compose ps --all -q vishnu 2>/dev/null | head -1 || true)
+WEB_CONTAINER=$(compose ps --all -q web 2>/dev/null | head -1 || true)
+if [ -n "$API_CONTAINER" ]; then
+    OLD_API_ID=$(docker inspect -f '{{.Image}}' "$API_CONTAINER" 2>/dev/null || echo "")
+    [ -n "$OLD_API_ID" ] && docker tag "$OLD_API_ID" "$API_IMAGE:rollback" 2>/dev/null || OLD_API_ID=""
+fi
+if [ -n "$WEB_CONTAINER" ]; then
+    OLD_WEB_ID=$(docker inspect -f '{{.Image}}' "$WEB_CONTAINER" 2>/dev/null || echo "")
+    [ -n "$OLD_WEB_ID" ] && docker tag "$OLD_WEB_ID" "$WEB_IMAGE:rollback" 2>/dev/null || OLD_WEB_ID=""
+fi
+
+# --- 2. Pull the resolved images ---
 echo "[1/4] Pulling images..."
-for IMAGE in "$API_IMAGE" "$WEB_IMAGE"; do
-    if [ "$TAG" != "latest" ]; then
-        docker pull "$IMAGE:$TAG"
-        docker tag "$IMAGE:$TAG" "$IMAGE:latest"
-    else
-        docker pull "$IMAGE:latest"
-    fi
-    # Print the resolved digest so a tag that didn't move (missing
-    # push, stale registry view) is visible instead of silently
-    # recreating onto the same image.
-    echo "  $IMAGE:latest -> $(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:latest" 2>/dev/null || echo '(not found)')"
-done
+docker pull "$API_IMAGE:$API_TAG"
+docker pull "$WEB_IMAGE:$WEB_TAG"
+# Print the resolved digests so a tag that didn't move (missing push,
+# stale registry view) is visible instead of silently recreating onto
+# the same image.
+echo "  $API_IMAGE:$API_TAG -> $(docker image inspect --format '{{index .RepoDigests 0}}' "$API_IMAGE:$API_TAG" 2>/dev/null || echo '(not found)')"
+echo "  $WEB_IMAGE:$WEB_TAG -> $(docker image inspect --format '{{index .RepoDigests 0}}' "$WEB_IMAGE:$WEB_TAG" 2>/dev/null || echo '(not found)')"
 echo "  Done."
 echo ""
 
 # --- 3. Run migrations ---
+# Runs with the exported new tags. Migrations are forward-only: see the
+# rollback caveat in the header.
 echo "[2/4] Running migrations..."
-docker compose -f "$COMPOSE_FILE" run --rm vishnu migrate
+compose run --rm vishnu migrate
 echo "  Done."
 echo ""
 
@@ -69,7 +121,7 @@ echo ""
 # --force-recreate: a re-pulled :latest keeps the same tag, so plain
 # `up -d` can decide "no config change" and leave the old image running.
 echo "[3/4] Recreating containers..."
-docker compose -f "$COMPOSE_FILE" up -d --force-recreate
+compose up -d --force-recreate
 echo "  Done."
 echo ""
 
@@ -90,21 +142,23 @@ echo ""
 if [ "$HEALTH_OK" = "true" ]; then
     echo ""
     echo "=== Deploy successful ==="
-    docker compose -f "$COMPOSE_FILE" ps
+    compose ps
 else
     echo ""
     echo "=== Health check failed — rolling back ==="
+    echo "NOTE: rollback restores the previous application images only."
+    echo "      Database migrations already applied are NOT reversed."
     if [ -n "$OLD_API_ID" ]; then
-        docker tag "$API_IMAGE:rollback" "$API_IMAGE:latest"
+        export VISHNU_API_TAG="rollback"
     fi
     if [ -n "$OLD_WEB_ID" ]; then
-        docker tag "$WEB_IMAGE:rollback" "$WEB_IMAGE:latest"
+        export VISHNU_WEB_TAG="rollback"
     fi
     if [ -n "$OLD_API_ID$OLD_WEB_ID" ]; then
-        docker compose -f "$COMPOSE_FILE" up -d --force-recreate
+        compose up -d --force-recreate
         echo "Rolled back to previous images."
     else
-        echo "No previous images to roll back to. Check logs:"
+        echo "No previous deployment to roll back to. Check logs:"
         echo "  docker compose -f $COMPOSE_FILE logs -f"
     fi
     exit 1

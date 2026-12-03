@@ -2,7 +2,8 @@
 # Build and push the vishnu-web image to GitHub Container Registry.
 #
 # Usage:
-#   ./scripts/deploy-ghcr.sh              # build + push (uses layer cache)
+#   ./scripts/deploy-ghcr.sh              # build + push :latest (uses layer cache)
+#   ./scripts/deploy-ghcr.sh v1.2.3       # also tag + push :v1.2.3 for a pinned deploy
 #   ./scripts/deploy-ghcr.sh --no-cache   # force full rebuild
 #
 # Run from the web/ directory — the Docker build context is the repo root:
@@ -21,9 +22,11 @@ WEB_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$WEB_ROOT/.." && pwd)"
 
 BUILD_FLAGS=""
+VERSION_TAG=""
 for arg in "$@"; do
   case "$arg" in
     --no-cache) BUILD_FLAGS="--no-cache" ;;
+    v*|[0-9]*) VERSION_TAG="$arg" ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done
@@ -53,6 +56,15 @@ docker tag "$IMAGE_NAME:latest" "$GHCR_REPO:$TAG" \
 echo "Pushing image to GHCR..."
 docker push "$GHCR_REPO:$TAG" || { echo "❌ Push failed"; exit 1; }
 
+if [ -n "$VERSION_TAG" ]; then
+  docker tag "$IMAGE_NAME:latest" "$GHCR_REPO:$VERSION_TAG"     || { echo "❌ Tagging failed"; exit 1; }
+  docker push "$GHCR_REPO:$VERSION_TAG" || { echo "❌ Push failed"; exit 1; }
+  echo "  also pushed $GHCR_REPO:$VERSION_TAG"
+fi
+
 echo "✅ Success: image pushed to $GHCR_REPO:$TAG"
 echo "To deploy on your server, run from the api/ directory:"
 echo "  ./deploy/deploy.sh   # pulls images, runs migrations, recreates, health-checks"
+if [ -n "$VERSION_TAG" ]; then
+  echo "  ./deploy/deploy.sh $VERSION_TAG   # pinned deploy of exactly this build"
+fi
