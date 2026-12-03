@@ -396,6 +396,21 @@ that trust model changes.
 - The agent executes shell commands in project dirs — deployment is
   effectively root on the host. Ports publish to `127.0.0.1` only;
   remote access via SSH tunnel, Tailscale, or an external TLS proxy.
+- The per-project crush control planes are unauthenticated loopback
+  listeners on predictable ports (`VISHNU_PORT_START` upward). Vishnu
+  auth gates only the browser-facing proxy: any local process or user
+  that can reach `127.0.0.1:9201+` drives the agents directly, and in
+  the single-container deployment every project shares one network
+  namespace, so a prompt-injected or malicious project can scan loopback
+  and control the other projects' servers. Projects are therefore
+  isolation boundaries of convenience, not security boundaries — do not
+  host mutually untrusted repositories on one instance, especially with
+  auto-approve/sysadmin armed.
+- Every authenticated member is a full operator: project
+  create/delete/link, external-upstream registration (an intentional
+  trusted-egress proxy surface), permission-mode toggles, and shell-
+  capable prompting are not role-gated. The `admin` role currently only
+  gates user management — `member` is not a privilege reduction.
 - `EventSource` can't send headers → project routing and `client_id`
   live in the URL; auth rides on the HttpOnly cookie.
 - OTP flow can't enumerate users (uniform 200s); request-otp also has
