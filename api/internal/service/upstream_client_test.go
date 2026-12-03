@@ -50,6 +50,46 @@ func TestSetPermissionSkipMapsLegacyBoolToPermissionMode(t *testing.T) {
 	}
 }
 
+// Since the v0.104-fork-275 crush update a workspace created without an
+// explicit permission mode inherits the repo's options.default_mode — a
+// project could silently escalate its own permissions. vishnu pins normal
+// at creation and replays the project's persisted default after.
+func TestEnsureWorkspaceCreatesPinnedToNormalMode(t *testing.T) {
+	t.Parallel()
+
+	var gotMode string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces":
+			_, _ = w.Write([]byte(`[]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces":
+			var body struct {
+				PermissionMode string `json:"permission_mode"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode create body: %v", err)
+			}
+			gotMode = body.PermissionMode
+			_, _ = w.Write([]byte(`{"id":"workspace-1","path":"/tmp/project"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	id, err := NewCrushClient().EnsureWorkspace(context.Background(), server.URL, "/tmp/project", true)
+	if err != nil {
+		t.Fatalf("ensure workspace: %v", err)
+	}
+	if id != "workspace-1" {
+		t.Fatalf("got workspace id %q", id)
+	}
+	if gotMode != "normal" {
+		t.Fatalf("got permission_mode %q, want normal pinned at creation", gotMode)
+	}
+}
+
 func workspacesServer(t *testing.T, listBody string) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -141,6 +141,17 @@ that spawned it.
   calls the API makes itself: `EnsureWorkspace` (lists workspaces,
   creates one bound to the project path when absent — a respawned
   child may answer under a fresh workspace id) and `EnsureAgent`.
+- Workspace creation pins `permission_mode: "normal"` in the create
+  body: since v0.104-fork-275 crush applies the project config's
+  `options.default_mode` when the mode is omitted, and a repo must not
+  get to escalate its own permissions. The project's persisted
+  `permission_skip` bool is then replayed on every managed
+  EnsureWorkspace in both directions (false → `normal`, true →
+  `sysadmin`) — crush holds the mode in memory only, and "a fresh
+  workspace is already normal" stopped being true once
+  `default_mode` landed. External upstreams are opt-in: only a true
+  default is pushed, because the user owns that server's configured
+  default mode.
 
 ### Auth model
 

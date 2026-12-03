@@ -234,14 +234,21 @@ func (u *ProjectUsecase) SetPermissionSkip(ctx context.Context, id string, skip 
 }
 
 // applyPermissionSkip replays the persisted default onto a workspace
-// vishnu just ensured. Only a true default needs a call: a recycled
-// workspace already starts at "off", and skipping the round trip also
-// keeps external upstreams untouched unless they opted in.
+// vishnu just ensured. Since the v0.104-fork-275 crush update a workspace
+// created without an explicit mode inherits the repo's configured
+// options.default_mode, so "off" can no longer be assumed to mean a fresh
+// workspace is already at normal. Managed servers belong to vishnu — the
+// row is their whole truth, replayed in both directions. External
+// upstreams stay opt-in: the user owns that server and may have configured
+// a default mode deliberately, so only an explicit true is pushed there.
 func (u *ProjectUsecase) applyPermissionSkip(
 	ctx context.Context,
 	project domain.Project,
 	upstream, workspaceID string,
 ) error {
+	if project.Mode == domain.ProjectModeManaged {
+		return u.workspaces.SetPermissionSkip(ctx, upstream, workspaceID, project.PermissionSkip)
+	}
 	if !project.PermissionSkip {
 		return nil
 	}

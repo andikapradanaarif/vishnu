@@ -119,8 +119,7 @@ func (c *CrushClient) SetMainAgent(ctx context.Context, upstream, workspaceID, a
 // skip bool with a permission mode. The boolean historically means
 // approve everything, so true maps to sysadmin rather than yolo: since
 // crush v0.101 yolo still refuses dangerous commands. Crush keeps the
-// mode in memory only, so every freshly ensured workspace starts at
-// "normal" and needs it replayed.
+// mode in memory only, so a recycled workspace needs it replayed.
 func (c *CrushClient) SetPermissionSkip(ctx context.Context, upstream, workspaceID string, skip bool) error {
 	mode := "normal"
 	if skip {
@@ -139,7 +138,12 @@ func (c *CrushClient) listWorkspaces(ctx context.Context, upstream string) ([]Wo
 }
 
 func (c *CrushClient) createWorkspace(ctx context.Context, upstream, path string) (string, error) {
-	body := map[string]string{"path": path, "client_id": c.clientID}
+	// Pin the mode explicitly: since the v0.104-fork-275 crush update a
+	// workspace created without one inherits the project's configured
+	// options.default_mode — a repo could silently escalate its own
+	// permissions. "normal" is the fail-safe baseline; the ensure path
+	// replays the project's persisted default right after.
+	body := map[string]string{"path": path, "client_id": c.clientID, "permission_mode": "normal"}
 
 	var workspace Workspace
 	if err := c.call(ctx, c.initClient, upstream, http.MethodPost, "/v1/workspaces", body, &workspace); err != nil {

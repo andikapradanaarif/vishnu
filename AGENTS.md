@@ -144,6 +144,15 @@ rows are swept hourly.
   `/sessions/{sid}/permissions/skip` is unchanged; session-runtime
   `POST …/sessions/{sid}/auto-approve` grants all future prompts like
   `crush run` (not persisted — re-arm after restarts).
+  Since v0.104-fork-275 crush reads `options.default_mode` from the
+  project's config and a workspace created **without** an explicit
+  `permission_mode` inherits it — a repo could silently escalate its
+  own permissions. vishnu therefore pins `permission_mode: "normal"`
+  in the workspace create body and replays the persisted bool in both
+  directions on every managed EnsureWorkspace (previously a false
+  default skipped the call, assuming fresh workspaces start at
+  normal). External upstreams stay opt-in: only a true default is
+  pushed, since the user owns that server's configured default mode.
 - Pending prompts: server republishes pending permission/question
   requests on `POST …/current-session` (the web reports it on room
   mount and every SSE `onopen`); `GET …/sessions/{sid}/permissions/pending`

@@ -732,7 +732,11 @@ func TestEnsureWorkspaceReplaysThePersistedPermissionSkip(t *testing.T) {
 	}
 }
 
-func TestEnsureWorkspaceSkipsTheReplayWhenTheDefaultIsOff(t *testing.T) {
+// Since the v0.104-fork-275 crush update a workspace created without an
+// explicit mode inherits the repo's options.default_mode, so a managed
+// workspace can no longer be assumed to start at normal — the off default
+// needs the replay just as much as the on one.
+func TestEnsureWorkspaceReplaysNormalWhenTheDefaultIsOff(t *testing.T) {
 	repo := newFakeRepo()
 	proc := &fakeProc{upstream: "http://127.0.0.1:9304", status: process.StatusUp}
 	workspaces := &fakeWorkspaces{id: "workspace-1"}
@@ -746,8 +750,30 @@ func TestEnsureWorkspaceSkipsTheReplayWhenTheDefaultIsOff(t *testing.T) {
 	if _, err := usecase.EnsureWorkspace(context.Background(), linked.Project.ID); err != nil {
 		t.Fatalf("ensure workspace: %v", err)
 	}
+	if len(workspaces.skipCalls) != 1 || workspaces.skipCalls[0] {
+		t.Fatalf("got skip calls %+v, want the off default replayed once as false", workspaces.skipCalls)
+	}
+}
+
+// An external server belongs to its user, who may have configured
+// options.default_mode deliberately — vishnu must not force normal onto it
+// unless the project opted into the skip default.
+func TestEnsureWorkspaceLeavesExternalDefaultModeAlone(t *testing.T) {
+	repo := newFakeRepo()
+	proc := &fakeProc{upstream: "http://127.0.0.1:9119"}
+	workspaces := &fakeWorkspaces{id: "workspace-9"}
+	usecase := newUsecase(repo, proc, &fakeCloner{}, workspaces)
+
+	external, err := usecase.Create(context.Background(), dto.CreateProjectRequest{Upstream: "http://127.0.0.1:9119"})
+	if err != nil {
+		t.Fatalf("create external: %v", err)
+	}
+
+	if _, err := usecase.EnsureWorkspace(context.Background(), external.Project.ID); err != nil {
+		t.Fatalf("ensure workspace: %v", err)
+	}
 	if len(workspaces.skipCalls) != 0 {
-		t.Fatalf("got skip calls %+v, want none for an off default", workspaces.skipCalls)
+		t.Fatalf("got skip calls %+v, want none for an external server without an opt-in", workspaces.skipCalls)
 	}
 }
 
