@@ -38,7 +38,7 @@ services:
       context: ../..
       dockerfile: api/Dockerfile
       args:
-        CRUSH_VERSION: ${CRUSH_VERSION:-v0.104.0-fork-17-gf3f0c46c}
+        CRUSH_VERSION: ${CRUSH_VERSION:-v0.104.0-fork-275-g46784985}
     container_name: vishnu
     restart: unless-stopped
     env_file:
