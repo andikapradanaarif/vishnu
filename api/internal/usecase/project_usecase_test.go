@@ -915,3 +915,78 @@ func TestSetAgentRejectsAnEmptyChoice(t *testing.T) {
 		t.Fatalf("got %v, want ErrInvalidProject for an empty agent", err)
 	}
 }
+
+// Crush rejects an unknown agent. Persisting that value anyway would
+// poison the replay in every future EnsureWorkspace, so a live rejection
+// refuses the write outright.
+func TestSetAgentRefusesAnAgentCrushRejects(t *testing.T) {
+	repo := newFakeRepo()
+	proc := &fakeProc{upstream: "http://127.0.0.1:9304", status: process.StatusUp}
+	agentSetErr := errors.New("agent not found")
+	workspaces := &fakeWorkspaces{id: "workspace-1", agentSetErr: agentSetErr}
+	usecase := newUsecase(repo, proc, &fakeCloner{}, workspaces)
+
+	linked, err := usecase.Create(context.Background(), dto.CreateProjectRequest{Path: t.TempDir()})
+	if err != nil {
+		t.Fatalf("create link: %v", err)
+	}
+
+	if _, err := usecase.SetAgent(context.Background(), linked.Project.ID, "nonexistent"); !errors.Is(err, agentSetErr) {
+		t.Fatalf("got %v, want the crush rejection surfaced", err)
+	}
+	if stored := repo.projects[linked.Project.ID]; stored == nil || stored.Agent != "" {
+		t.Fatalf("got %+v, want the rejected agent kept out of the registry", stored)
+	}
+}
+
+// A crush server that is down cannot validate anything — like the skip
+// default, the row is written and the next ensure replays (and tolerates
+// a rejection then).
+func TestSetAgentSurvivesAnUnreachableCrushServer(t *testing.T) {
+	repo := newFakeRepo()
+	proc := &fakeProc{upstream: "http://127.0.0.1:9304", status: process.StatusDown}
+	workspaces := &fakeWorkspaces{id: "workspace-1"}
+	usecase := newUsecase(repo, proc, &fakeCloner{}, workspaces)
+
+	linked, err := usecase.Create(context.Background(), dto.CreateProjectRequest{Path: t.TempDir()})
+	if err != nil {
+		t.Fatalf("create link: %v", err)
+	}
+
+	project, err := usecase.SetAgent(context.Background(), linked.Project.ID, "plan")
+	if err != nil {
+		t.Fatalf("set agent: %v", err)
+	}
+	if project.Agent != "plan" {
+		t.Fatalf("got %+v, want the stored agent reported", project)
+	}
+	if len(workspaces.agentSets) != 0 {
+		t.Fatalf("got agent sets %+v, want no push to a server that is down", workspaces.agentSets)
+	}
+}
+
+// A stale or invalid stored agent must not brick the project: the
+// workspace runs fine on the engine default, so a rejected replay is a
+// warning, not a failed ensure.
+func TestEnsureWorkspaceToleratesAnAgentReplayFailure(t *testing.T) {
+	repo := newFakeRepo()
+	proc := &fakeProc{upstream: "http://127.0.0.1:9304", status: process.StatusUp}
+	workspaces := &fakeWorkspaces{id: "workspace-1", agentSetErr: errors.New("agent not found")}
+	usecase := newUsecase(repo, proc, &fakeCloner{}, workspaces)
+
+	linked, err := usecase.Create(context.Background(), dto.CreateProjectRequest{Path: t.TempDir()})
+	if err != nil {
+		t.Fatalf("create link: %v", err)
+	}
+	if err := repo.SetAgent(context.Background(), linked.Project.ID, "nonexistent"); err != nil {
+		t.Fatalf("store agent: %v", err)
+	}
+
+	workspace, err := usecase.EnsureWorkspace(context.Background(), linked.Project.ID)
+	if err != nil {
+		t.Fatalf("a rejected agent replay must not fail the ensure: %v", err)
+	}
+	if workspace.WorkspaceID != "workspace-1" {
+		t.Fatalf("unexpected workspace: %+v", workspace)
+	}
+}

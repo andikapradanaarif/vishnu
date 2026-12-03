@@ -162,8 +162,12 @@ func (u *ProjectUsecase) EnsureWorkspace(ctx context.Context, id string) (dto.Wo
 	}
 	// Same story for the agent: crush's coordinator starts every child on
 	// the coder default and keeps the choice in memory, so replay it too.
+	// A rejected replay must not fail the ensure: the workspace still runs
+	// on the engine default, and bricking the project over a stale or
+	// invalid preference is far worse than falling back to coder.
 	if err := u.applyAgent(ctx, *project, upstream, workspaceID); err != nil {
-		return dto.WorkspaceResponse{}, err
+		slog.Warn("Failed to replay the project's agent — workspace stays on the engine default",
+			"project", project.ID, "agent", project.Agent, "error", err)
 	}
 
 	return dto.WorkspaceResponse{
@@ -174,9 +178,13 @@ func (u *ProjectUsecase) EnsureWorkspace(ctx context.Context, id string) (dto.Wo
 }
 
 // SetAgent stores the project's main agent and switches the live crush
-// workspace when one is running. Like the auto-approve default, the row
-// is the source of truth — the next EnsureWorkspace replays it — so an
-// unreachable child must not fail the write.
+// workspace when one is running. When the workspace is reachable the push
+// happens BEFORE the row write: crush rejects an unknown agent, and
+// persisting that value would poison every future EnsureWorkspace replay.
+// An unreachable child cannot validate anything, so the row is still
+// written — it is the source of truth and the next ensure replays it —
+// but a live rejection means the agent does not exist there and the
+// write is refused.
 func (u *ProjectUsecase) SetAgent(ctx context.Context, id string, agent string) (dto.ProjectResponse, error) {
 	agent = strings.TrimSpace(agent)
 	if agent == "" {
@@ -188,18 +196,20 @@ func (u *ProjectUsecase) SetAgent(ctx context.Context, id string, agent string) 
 		return dto.ProjectResponse{}, err
 	}
 
+	upstream, workspaceID, liveErr := u.liveWorkspace(ctx, *project)
+	if liveErr == nil {
+		if err := u.workspaces.SetMainAgent(ctx, upstream, workspaceID, agent); err != nil {
+			return dto.ProjectResponse{}, err
+		}
+	}
+
 	if err := u.projects.SetAgent(ctx, id, agent); err != nil {
 		return dto.ProjectResponse{}, err
 	}
 	project.Agent = agent
 
-	upstream, workspaceID, err := u.liveWorkspace(ctx, *project)
-	if err != nil {
-		slog.Warn("Stored the agent without reaching crush", "project", id, "error", err)
-		return u.response(ctx, *project), nil
-	}
-	if err := u.workspaces.SetMainAgent(ctx, upstream, workspaceID, agent); err != nil {
-		slog.Warn("Stored the agent without reaching crush", "project", id, "error", err)
+	if liveErr != nil {
+		slog.Warn("Stored the agent without validating against crush", "project", id, "error", liveErr)
 	}
 	return u.response(ctx, *project), nil
 }
