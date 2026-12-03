@@ -363,7 +363,7 @@ tolerate needs a manual database restore, not this script.
 | Env | Default | Purpose |
 | --- | --- | --- |
 | `VISHNU_LISTEN_ADDR` | `127.0.0.1:8080` | bind — loopback outside the container |
-| `DB_HOST/PORT/NAME/USER/PASS/SSL_MODE` | `127.0.0.1`/`5432`/`vishnu`/`vishnu`/—/`disable` | Postgres |
+| `DB_HOST/PORT/NAME/USER/PASS/SSL_MODE` | `127.0.0.1`/`5432`/`vishnu`/`vishnu`/—/`disable` | Postgres; production boot with `disable` against a non-loopback host logs a loud warning (kept non-fatal for tunnel/VPN deployments) |
 | `VISHNU_DATA_DIR` | `~/.local/share/vishnu` | runtime data root |
 | `VISHNU_PROJECTS_DIR` | `$VISHNU_DATA_DIR/projects` | clone destination |
 | `VISHNU_CRUSH_BIN` | `crush` | child binary (image: `/usr/local/bin/crush`) |
