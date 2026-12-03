@@ -3,6 +3,7 @@ import { Icon } from "@iconify/react";
 import { Button } from "@vishnu/ui-component/button";
 import { Dialog } from "@vishnu/ui-component/dialog";
 import { usePendingState } from "@/services/pendingStore";
+import { clientId } from "@/services/clientId";
 import { LoadingSpinner } from "@vishnu/ui-component/loadingAnimation";
 import { useCreateSession, useDeleteSession, useSessions } from "@/hooks/queries";
 import { formatCost, sessionTime } from "@/utils/format";
@@ -35,7 +36,15 @@ export function SessionSidebar({ wid, activeId, onSelect, header, footer }: Sess
 	const { data: sessions, isLoading, error } = useSessions(wid);
 	const createSession = useCreateSession(wid);
 	const deleteSession = useDeleteSession(wid);
-	const { busy } = usePendingState();
+	const { busy, clientSessions } = usePendingState();
+	// Sessions another tab/client of this workspace is viewing right now
+	// (client_session SSE). Own tab excluded — the active highlight
+	// already covers it.
+	const viewedElsewhere = new Set(
+		Object.entries(clientSessions)
+			.filter(([id, sid]) => id !== clientId() && sid)
+			.map(([, sid]) => sid),
+	);
 	const [deletingId, setDeletingId] = useState<string | null>(null);
 	const deleting = sessions?.find((s) => s.id === deletingId);
 
@@ -88,6 +97,7 @@ export function SessionSidebar({ wid, activeId, onSelect, header, footer }: Sess
 										session={s}
 										active={s.id === activeId}
 										busy={busy[s.id] ?? s.is_busy}
+										viewedElsewhere={viewedElsewhere.has(s.id)}
 										onSelect={() => onSelect(s.id)}
 										onDelete={() => setDeletingId(s.id)}
 									/>
@@ -141,6 +151,8 @@ export function SessionSidebar({ wid, activeId, onSelect, header, footer }: Sess
 }
 
 interface SessionRowProps {
+	/** Another client of this workspace is viewing the session. */
+	viewedElsewhere?: boolean;
 	session: Session;
 	active: boolean;
 	busy: boolean;
@@ -148,7 +160,14 @@ interface SessionRowProps {
 	onDelete: () => void;
 }
 
-function SessionRow({ session, active, busy, onSelect, onDelete }: SessionRowProps) {
+function SessionRow({
+	session,
+	active,
+	busy,
+	viewedElsewhere,
+	onSelect,
+	onDelete,
+}: SessionRowProps) {
 	const meta = [
 		session.message_count > 0 ? `${session.message_count} msgs` : null,
 		session.cost > 0 ? formatCost(session.cost) : null,
@@ -177,6 +196,14 @@ function SessionRow({ session, active, busy, onSelect, onDelete }: SessionRowPro
 					>
 						{session.title || "New session"}
 					</span>
+					{viewedElsewhere && (
+						<Icon
+							icon="ri:eye-line"
+							width={13}
+							className="shrink-0 text-info-400"
+							aria-label="Viewed in another tab"
+						/>
+					)}
 				</span>
 				<span className="mt-1 flex items-center gap-2 pl-4 text-[11px] text-ghost">
 					<span className="min-w-0 flex-1 truncate">

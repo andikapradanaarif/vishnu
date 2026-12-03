@@ -4,6 +4,7 @@ import { AgentClient } from "@vishnu/api-contract/agent";
 import { AuthClient } from "@vishnu/api-contract/auth";
 import { ConfigClient } from "@vishnu/api-contract/config";
 import { EventsClient } from "@vishnu/api-contract/events";
+import { LspClient } from "@vishnu/api-contract/lsp";
 import { PermissionsClient } from "@vishnu/api-contract/permissions";
 import { ProjectsClient } from "@vishnu/api-contract/projects";
 import { QuestionsClient } from "@vishnu/api-contract/questions";
@@ -20,8 +21,11 @@ import { clientId } from "./clientId";
  * `same-origin` would do the same today; declaring `include` keeps the
  * dev proxy and a future cross-origin deployment working.
  */
-const fetchWithCredentials: typeof fetch = (input, init) =>
-	fetch(input, { ...init, credentials: "include" });
+// The cast absorbs bun-types' extended fetch (preconnect etc.) leaking
+// into `typeof fetch` for test typechecking — the runtime is the
+// browser's either way.
+const fetchWithCredentials = ((input: RequestInfo | URL, init?: RequestInit) =>
+	fetch(input, { ...init, credentials: "include" })) as typeof fetch;
 
 /** Control-plane API — auth, projects, users. No `client_id`. */
 export const controlClient = new ApiClient({
@@ -51,6 +55,7 @@ export interface CrushClients {
 	skillsClient: SkillsClient;
 	eventsClient: EventsClient;
 	serverClient: ServerClient;
+	lspClient: LspClient;
 }
 
 const crushClientsByProject = new Map<string, CrushClients>();
@@ -74,6 +79,7 @@ export function crushClients(pid: string): CrushClients {
 		skillsClient: new SkillsClient(api),
 		eventsClient: new EventsClient(api),
 		serverClient: new ServerClient(api),
+		lspClient: new LspClient(api),
 	};
 	crushClientsByProject.set(pid, clients);
 	return clients;

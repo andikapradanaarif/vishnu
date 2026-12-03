@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Select, type SelectOption } from "@vishnu/ui-component/input";
 import {
 	useAgentInfo,
+	useAgentSession,
 	useConfig,
 	useProjects,
 	useProviders,
@@ -65,6 +66,7 @@ export function AgentModelControls({
 	size = "md",
 }: AgentModelControlsProps) {
 	const { data: agentInfo } = useAgentInfo(wid);
+	const { data: agentSession } = useAgentSession(wid, sid);
 	const { data: config } = useConfig(wid);
 	const { data: providers } = useProviders(wid);
 	const { data: sessions } = useSessions(wid);
@@ -103,7 +105,13 @@ export function AgentModelControls({
 		return groups;
 	}, [providers, sid, override]);
 
-	const effective = override ?? agentInfo?.model_cfg;
+	// `model_cfg` on the agent session is the resolved truth — it already
+	// accounts for an ephemeral pin, which outranks the persisted override
+	// (v0.104-fork-275+). Older crushes omit it; derive locally instead.
+	const effective =
+		(sid && agentSession?.model_cfg?.model ? agentSession.model_cfg : undefined) ??
+		override ??
+		agentInfo?.model_cfg;
 	const currentModelValue = effective ? `${effective.provider}/${effective.model}` : undefined;
 
 	// Effort picker: gates on the effective model's catwalk entry —

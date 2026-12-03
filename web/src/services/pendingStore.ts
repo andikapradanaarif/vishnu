@@ -22,6 +22,10 @@ export interface PendingState {
 	busy: Record<string, boolean>;
 	/** session_id → provider that needs reauthentication (agent_event errors). */
 	reauth: Record<string, ReauthNotice>;
+	/** tool_call_id → live shell/job output streaming in while the call runs. */
+	toolProgress: Record<string, { sessionId: string; output: string }>;
+	/** client_id → session another client of this workspace is viewing. */
+	clientSessions: Record<string, string>;
 	conn: ConnState;
 }
 
@@ -30,6 +34,8 @@ let state: PendingState = {
 	questions: [],
 	busy: {},
 	reauth: {},
+	toolProgress: {},
+	clientSessions: {},
 	conn: "connecting",
 };
 
@@ -111,6 +117,32 @@ export const pendingStore = {
 		}
 		if (changed) set({ busy });
 	},
+	setToolProgress(toolCallId: string, sessionId: string, output: string) {
+		set({ toolProgress: { ...state.toolProgress, [toolCallId]: { sessionId, output } } });
+	},
+	/**
+	 * Live output is display-only and meaningless once the run settles —
+	 * the finished tool result carries the full output. Dropping the
+	 * entries also bounds the map when a stream drops mid-run.
+	 */
+	clearSessionToolProgress(sessionId: string) {
+		const entries = Object.entries(state.toolProgress).filter(([, v]) => v.sessionId !== sessionId);
+		if (entries.length === Object.keys(state.toolProgress).length) return;
+		set({ toolProgress: Object.fromEntries(entries) });
+	},
+	/** `client_session` events — an empty session id means the client
+	    navigated back to the landing screen; a missing client never sends
+	    a goodbye, so stale entries simply point at whatever session they
+	    last reported (harmless: worst case a stale viewing dot). */
+	setClientSession(clientId: string, sessionId: string) {
+		if (!clientId) return;
+		if (state.clientSessions[clientId] === sessionId) return;
+		set({ clientSessions: { ...state.clientSessions, [clientId]: sessionId } });
+	},
+	clearClientSessions() {
+		if (!Object.keys(state.clientSessions).length) return;
+		set({ clientSessions: {} });
+	},
 	setConn(conn: ConnState) {
 		set({ conn });
 	},
@@ -124,7 +156,15 @@ export const pendingStore = {
 		set({ reauth });
 	},
 	reset() {
-		set({ permissions: [], questions: [], busy: {}, reauth: {}, conn: "connecting" });
+		set({
+			permissions: [],
+			questions: [],
+			busy: {},
+			reauth: {},
+			toolProgress: {},
+			clientSessions: {},
+			conn: "connecting",
+		});
 	},
 };
 

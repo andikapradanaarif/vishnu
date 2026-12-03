@@ -4,6 +4,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { pendingStore } from "@/services/pendingStore";
 import type {
 	AgentEvent,
+	ClientSession,
 	EventPayload,
 	Message,
 	PermissionNotification,
@@ -12,6 +13,7 @@ import type {
 	QuestionRequest,
 	RunComplete,
 	Session,
+	ToolProgress,
 	WorkspacePermissionMode,
 } from "@vishnu/api-contract";
 import { queryKeys, useSessions } from "@/hooks/queries";
@@ -155,7 +157,12 @@ function isShellCommandOnly(message: Message): boolean {
 	);
 }
 
-function dispatch(
+/**
+ * Event fan-out, exported for tests: maps one SSE envelope onto the query
+ * cache and the pending store. `innerType` is the pubsub wrap verb
+ * (created/updated/deleted) when the server nests one.
+ */
+export function dispatch(
 	workspaceId: string,
 	type: string,
 	payload: unknown,
@@ -223,6 +230,7 @@ function dispatch(
 		case "run_complete": {
 			const rc = payload as RunComplete;
 			pendingStore.setBusy(rc.session_id, false);
+			pendingStore.clearSessionToolProgress(rc.session_id);
 			// A completed run is proof the provider credentials work again.
 			if (!rc.error) pendingStore.clearReauth(rc.session_id);
 			queryClient.invalidateQueries({
@@ -231,6 +239,21 @@ function dispatch(
 			queryClient.invalidateQueries({ queryKey: queryKeys.sessions(workspaceId) });
 			break;
 		}
+		case "tool_progress": {
+			const tp = payload as ToolProgress;
+			if (tp?.tool_call_id && typeof tp.output === "string") {
+				pendingStore.setToolProgress(tp.tool_call_id, tp.session_id, tp.output);
+			}
+			break;
+		}
+		case "client_session": {
+			const cs = payload as ClientSession;
+			if (cs?.client_id) pendingStore.setClientSession(cs.client_id, cs.session_id ?? "");
+			break;
+		}
+		case "lsp_event":
+			queryClient.invalidateQueries({ queryKey: queryKeys.lspDiagnostics(workspaceId) });
+			break;
 		case "skills_event":
 			queryClient.invalidateQueries({ queryKey: queryKeys.skills(workspaceId) });
 			queryClient.invalidateQueries({ queryKey: queryKeys.skillsDisabled(workspaceId) });

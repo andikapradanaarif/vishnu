@@ -40,7 +40,7 @@ reference — keep it in sync with structural changes.
 - `bun install` — install all workspaces.
 - `bun run build` (root) — builds shared-ui, then contract, then web.
 - `contract/`: `bun run build` (tsc d.ts + bun build per entry), `bun run lint`.
-- `web/`: `bun run dev` (vite :5173, proxies `/api` + `/p` → `VITE_API_UPSTREAM`, default `127.0.0.1:8080` — set it in `web/.env`, see `.env.example`, to point at a remote server), `bun run lint`, `bun run build`.
+- `web/`: `bun test` (pending-store + SSE dispatch unit tests), `bun run dev` (vite :5173, proxies `/api` + `/p` → `VITE_API_UPSTREAM`, default `127.0.0.1:8080` — set it in `web/.env`, see `.env.example`, to point at a remote server), `bun run lint`, `bun run build`.
 - `api/`: `make dev`, `make build` (→ bin/vishnu-api), `make test`, `make lint`.
 - `api/` database: `make db` (compose Postgres on 5432), `make migrate`, `make migratedown`, `make migratestatus`. The server applies pending migrations on boot and exits with the fix-it command when Postgres is unreachable.
 - `api/` docker stack: `make up` (`docker compose -f deploy/docker-compose.yml up -d --build`) brings up postgres + the api image (api + a pinned `crush` binary) + the web image (nginx SPA on `VISHNU_HOST_PORT`, proxying `/api` + `/p` to the api on loopback `VISHNU_API_PORT`); `make logs`; `docker compose -f deploy/docker-compose.yml run --rm vishnu migrate status|down`. Settings live in `api/deploy/.env` (copy `api/deploy/.env.example`) — compose interpolates it for postgres and hands it to the app, so `DB_*` configure both.

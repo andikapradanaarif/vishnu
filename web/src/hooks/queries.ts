@@ -33,6 +33,9 @@ export const queryKeys = {
 	pendingPermissions: (wid: string, sid?: string) =>
 		sid ? (["pending-permissions", wid, sid] as const) : (["pending-permissions", wid] as const),
 	needsInit: (wid: string) => ["needs-init", wid] as const,
+	agentSession: (wid: string, sid: string) => ["agent", wid, "sessions", sid] as const,
+	runningJobs: (wid: string, sid: string) => ["jobs-running", wid, sid] as const,
+	lspDiagnostics: (wid: string) => ["lsp-diagnostics", wid] as const,
 };
 
 // ---------- Vishnu control plane ----------
@@ -270,6 +273,87 @@ export function useCrushVersion(pid: string | undefined) {
 	});
 }
 
+/**
+ * `GET …/agent/sessions/{sid}` — the session's agent view, including the
+ * model its turns actually run on (`model_cfg`, v0.104-fork-275+). On an
+ * older crush the additive fields are simply absent, so consumers fall
+ * back to the locally derived model.
+ */
+export function useAgentSession(wid: string | undefined, sid: string | undefined) {
+	const clients = useCrushClients();
+	return useQuery({
+		queryKey: queryKeys.agentSession(wid ?? "", sid ?? ""),
+		queryFn: () => clients.agentClient.getSession(wid!, sid!),
+		enabled: !!wid && !!sid,
+	});
+}
+
+/**
+ * `GET …/agent/sessions/{sid}/jobs/running` — bare count of background
+ * shells the agent has running for the session tree (v0.104-fork-275+).
+ * Polled while the room is open: jobs finish on their own schedule, and
+ * there is no lifecycle event for them. `retry:false` + error-tolerant —
+ * an older crush 404s the endpoint and the count simply never appears.
+ */
+export function useRunningJobs(wid: string | undefined, sid: string | undefined) {
+	const clients = useCrushClients();
+	return useQuery({
+		queryKey: queryKeys.runningJobs(wid ?? "", sid ?? ""),
+		queryFn: () => clients.agentClient.runningJobs(wid!, sid!),
+		enabled: !!wid && !!sid,
+		refetchInterval: 15_000,
+		retry: false,
+	});
+}
+
+export interface LspDiagnosticSummary {
+	error: number;
+	warning: number;
+	information: number;
+	hint: number;
+	/** Number of LSP clients the counts were aggregated over. */
+	clients: number;
+}
+
+/**
+ * Workspace-wide diagnostic totals, aggregated across every LSP client
+ * the server reports. The counts endpoint is per-client with no
+ * workspace roll-up (v0.104-fork-275+), so the fan-out happens here.
+ * Older crushes lack the endpoints entirely — the summary stays absent.
+ */
+export function useLspDiagnosticSummary(wid: string | undefined) {
+	const clients = useCrushClients();
+	return useQuery({
+		queryKey: queryKeys.lspDiagnostics(wid ?? ""),
+		queryFn: async (): Promise<LspDiagnosticSummary> => {
+			const infos = await clients.lspClient.list(wid!);
+			const names = Object.keys(infos);
+			const counts = await Promise.all(
+				names.map((name) => clients.lspClient.diagnosticCounts(wid!, name).catch(() => null)),
+			);
+			const summary: LspDiagnosticSummary = {
+				error: 0,
+				warning: 0,
+				information: 0,
+				hint: 0,
+				clients: 0,
+			};
+			for (const count of counts) {
+				if (!count) continue;
+				summary.clients++;
+				summary.error += count.error ?? 0;
+				summary.warning += count.warning ?? 0;
+				summary.information += count.information ?? 0;
+				summary.hint += count.hint ?? 0;
+			}
+			return summary;
+		},
+		enabled: !!wid,
+		refetchInterval: 30_000,
+		retry: false,
+	});
+}
+
 // ---------- Mutations ----------
 
 export function useCreateSession(wid: string | undefined) {
@@ -411,8 +495,22 @@ export function useSetSessionModel(wid: string | undefined, sid: string | undefi
 	const qc = useQueryClient();
 	return useMutation({
 		mutationKey: ["sessions", "set-model"],
-		mutationFn: (model: SelectedModel | null) => clients.sessionsClient.setModel(wid!, sid!, model),
-		onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.sessions(wid!) }),
+		mutationFn: async (model: SelectedModel | null) => {
+			await clients.sessionsClient.setModel(wid!, sid!, model);
+			// The ephemeral in-memory pin (fork-275+) outranks the persisted
+			// override — writing both is what makes the pick apply when the
+			// session is already pinned, e.g. by a TUI on the same server.
+			// Best-effort: older crushes 404 the endpoint, and there is no
+			// ephemeral state to clear when inheriting (pin lifetime = the
+			// server process).
+			if (model) {
+				await clients.agentClient.pinSessionModel(wid!, sid!, model).catch(() => {});
+			}
+		},
+		onSettled: () => {
+			qc.invalidateQueries({ queryKey: queryKeys.sessions(wid!) });
+			qc.invalidateQueries({ queryKey: queryKeys.agentSession(wid!, sid!) });
+		},
 	});
 }
 

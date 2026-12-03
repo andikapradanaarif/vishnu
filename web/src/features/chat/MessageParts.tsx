@@ -9,6 +9,7 @@ import type {
 	ToolResult,
 } from "@vishnu/api-contract";
 import { clamp, prettyJson } from "@/utils/format";
+import { usePendingState } from "@/services/pendingStore";
 import { Markdown } from "./Markdown";
 import { TodoList } from "./TodoList";
 
@@ -64,6 +65,22 @@ function MessageDetails({
 			</summary>
 			{expanded && children()}
 		</details>
+	);
+}
+
+/**
+ * Live shell/job output streaming in while the tool call runs
+ * (tool_progress SSE, v0.104+). Rendered inside the call's card; the
+ * finished tool result replaces it with the complete output.
+ */
+function LiveToolOutput({ toolCallId }: { toolCallId: string }) {
+	const { toolProgress } = usePendingState();
+	const live = toolProgress[toolCallId];
+	if (!live?.output.trim()) return null;
+	return (
+		<pre className="mt-1.5 max-h-60 overflow-auto border border-border bg-cabinet p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-on-surface-muted">
+			{clamp(live.output, 4000)}
+		</pre>
 	);
 }
 
@@ -146,6 +163,7 @@ export function MessagePart({
 							)}
 						</MessageDetails>
 					)}
+					{!call.finished && <LiveToolOutput toolCallId={call.id} />}
 				</div>
 			);
 		}

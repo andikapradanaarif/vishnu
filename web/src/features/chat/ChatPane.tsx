@@ -2,7 +2,7 @@ import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Button } from "@vishnu/ui-component/button";
 import { Icon } from "@iconify/react";
-import { useMessages, useSessions } from "@/hooks/queries";
+import { useLspDiagnosticSummary, useMessages, useRunningJobs, useSessions } from "@/hooks/queries";
 import { pendingStore, usePendingState } from "@/services/pendingStore";
 import { LoadingSpinner } from "@vishnu/ui-component/loadingAnimation";
 import { errorLabel } from "@/utils/errors";
@@ -29,6 +29,8 @@ export function ChatPane({ wid, sid }: ChatPaneProps) {
 		isRefetching,
 	} = useMessages(wid, sid);
 	const { data: sessions } = useSessions(wid);
+	const { data: runningJobs } = useRunningJobs(wid, sid);
+	const { data: diagnostics } = useLspDiagnosticSummary(wid);
 	const { busy, permissions, questions, conn, reauth: reauthBySid } = usePendingState();
 	const scrollRef = useRef<HTMLDivElement>(null);
 	// The status and activity rows use the same measurements as messages.
@@ -183,6 +185,34 @@ export function ChatPane({ wid, sid }: ChatPaneProps) {
 						<TodoList todos={todos} stale={!busy[sid]} />
 					</div>
 				</details>
+			)}
+
+			{(runningJobs ?? 0) > 0 && (
+				<div className="flex items-center gap-2 text-xs text-info-300">
+					<Icon icon="ri:terminal-box-line" width={14} className="shrink-0 text-info-400" />
+					{runningJobs} background {runningJobs === 1 ? "job" : "jobs"} running
+				</div>
+			)}
+
+			{diagnostics && (diagnostics.error > 0 || diagnostics.warning > 0) && (
+				<div className="flex items-center gap-3 text-xs">
+					<span className="flex items-center gap-1.5 text-ghost">
+						<Icon icon="ri:code-s-slash-line" width={14} className="shrink-0" />
+						workspace
+					</span>
+					{diagnostics.error > 0 && (
+						<span className="flex items-center gap-1 text-danger-300">
+							<Icon icon="ri:close-circle-line" width={13} className="shrink-0" />
+							{diagnostics.error} {diagnostics.error === 1 ? "error" : "errors"}
+						</span>
+					)}
+					{diagnostics.warning > 0 && (
+						<span className="flex items-center gap-1 text-warning-300">
+							<Icon icon="ri:error-warning-line" width={13} className="shrink-0" />
+							{diagnostics.warning} {diagnostics.warning === 1 ? "warning" : "warnings"}
+						</span>
+					)}
+				</div>
 			)}
 
 			{busy[sid] && (
