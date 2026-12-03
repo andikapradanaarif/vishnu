@@ -176,7 +176,17 @@ rows are swept hourly.
   fields, and session-scoped `tool_progress` SSE events carrying live
   shell/job output; it also removes the client-writable `channel` field
   from prompt requests (channel origin is server-side only) and stops
-  returning workspace `env` values.
+  returning workspace `env` values. v0.104-fork-275 adds `job` on
+  `sub_agent_report` (the background shell id when a finished job sent
+  the report), `prism_model_effort_id/name` on messages, `model` +
+  `model_cfg` on `GET …/agent/sessions/{sid}` (the model the session's
+  turns actually run on), and three endpoints:
+  `GET …/agent/sessions/{sid}/jobs/running` (bare count of running
+  background shells), `GET …/lsps/{lsp}/diagnostic-counts` (severity
+  totals), and `POST …/agent/sessions/{sid}/model` — an *ephemeral*
+  in-memory pin that outranks the persisted override for the life of
+  the server process, unlike the persisted
+  `POST …/sessions/{sid}/model` vishnu already uses.
 - Cross-origin guard (v0.101+): TCP servers reject requests whose Host
   isn't localhost/an IP literal/the listen addr, and any request whose
   `Origin` host differs from the request Host — so the proxy strips

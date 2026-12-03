@@ -86,6 +86,11 @@
 			"types": "./dist/server/index.d.ts",
 			"import": "./dist/server/index.js",
 			"default": "./dist/server/index.js"
+		},
+		"./lsp": {
+			"types": "./dist/lsp/index.d.ts",
+			"import": "./dist/lsp/index.js",
+			"default": "./dist/lsp/index.js"
 		}
 	},
 	"scripts": {

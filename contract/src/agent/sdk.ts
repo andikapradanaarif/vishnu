@@ -2,13 +2,23 @@ import { buildPath, type ApiClient } from "../client";
 import {
 	v1WorkspaceAgent,
 	v1WorkspaceAgentMain,
+	v1WorkspaceAgentSessionById,
 	v1WorkspaceAgentSessionCancel,
+	v1WorkspaceAgentSessionJobsRunning,
+	v1WorkspaceAgentSessionModel,
 	v1WorkspaceAgentSessionPromptsClear,
 	v1WorkspaceAgentSessionShell,
 	v1WorkspaceAgentSessionSummarize,
 	v1WorkspaceAgentUpdate,
 } from "../paths";
-import type { AgentInfo, AgentMessage, ShellCommandResponse } from "../types";
+import type {
+	AgentInfo,
+	AgentMessage,
+	AgentSession,
+	AgentSetSessionModelRequest,
+	SelectedModel,
+	ShellCommandResponse,
+} from "../types";
 
 /**
  * SDK client for the `/workspaces/{id}/agent` endpoints — detached runs,
@@ -91,6 +101,41 @@ export class AgentClient {
 				id: workspaceId,
 				session_id: sessionId,
 			}),
+		);
+	}
+
+	/**
+	 * GET `/workspaces/{id}/agent/sessions/{session_id}` — session metadata
+	 * with the agent's busy state and the model its turns actually run on,
+	 * which may differ from the workspace default when the session pins one.
+	 */
+	getSession(workspaceId: string, sessionId: string): Promise<AgentSession> {
+		return this.api.get<AgentSession>(
+			buildPath(v1WorkspaceAgentSessionById, { id: workspaceId, session_id: sessionId }),
+		);
+	}
+
+	/**
+	 * POST `/workspaces/{id}/agent/sessions/{session_id}/model` — pin the
+	 * session to a model ephemerally (v0.104-fork-275+). In-memory only:
+	 * outranks the persisted override for the life of the server process
+	 * and writes no durable state. Applies to the next run.
+	 */
+	pinSessionModel(workspaceId: string, sessionId: string, model: SelectedModel): Promise<void> {
+		return this.api.post<void>(
+			buildPath(v1WorkspaceAgentSessionModel, { id: workspaceId, session_id: sessionId }),
+			{ model } satisfies AgentSetSessionModelRequest,
+		);
+	}
+
+	/**
+	 * GET `/workspaces/{id}/agent/sessions/{session_id}/jobs/running` —
+	 * number of background shells the agent has running for the session
+	 * tree (v0.104-fork-275+).
+	 */
+	runningJobs(workspaceId: string, sessionId: string): Promise<number> {
+		return this.api.get<number>(
+			buildPath(v1WorkspaceAgentSessionJobsRunning, { id: workspaceId, session_id: sessionId }),
 		);
 	}
 }

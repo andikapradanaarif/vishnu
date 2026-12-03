@@ -102,6 +102,38 @@ export interface Session {
 	model_override?: SelectedModel;
 }
 
+/**
+ * `GET /workspaces/{id}/agent/sessions/{sid}` response — a session with
+ * the agent's busy state and the model its turns actually run on, which
+ * may differ from the workspace default when the session pins one
+ * (proto.AgentSession; model/model_cfg added in v0.104-fork-275).
+ */
+export interface AgentSession extends Session {
+	model: CatwalkModel;
+	model_cfg: SelectedModel;
+}
+
+/**
+ * One entry of the `GET /workspaces/{id}/lsps` map — a running or known
+ * LSP client. Fields beyond the identity are best-effort mirrors of
+ * proto.LSPClientInfo; the map key is the client name used in the
+ * diagnostics endpoints.
+ */
+export interface LSPClientInfo {
+	name?: string;
+	state?: string;
+	pid?: number;
+	root?: string;
+}
+
+/** `GET /workspaces/{id}/lsps/{lsp}/diagnostic-counts` response (v0.104-fork-275+). */
+export interface LSPDiagnosticCounts {
+	error: number;
+	warning: number;
+	information: number;
+	hint: number;
+}
+
 // ---------- Messages ----------
 
 export type MessageRole = "assistant" | "user" | "system" | "tool";
@@ -117,6 +149,9 @@ export interface Message {
 	provider: string;
 	prism_model_id?: string;
 	prism_model_name?: string;
+	/** Prism reasoning effort the router reported for the turn (v0.104-fork-275+). */
+	prism_model_effort_id?: string;
+	prism_model_effort_name?: string;
 	prism_hypercredit_savings?: number;
 	prism_dollar_savings?: number;
 	created_at: number;
@@ -182,6 +217,8 @@ export interface SubAgentReport {
 	output: string;
 	failed?: boolean;
 	model?: string;
+	/** Background shell id when a finished job sent the report (v0.104-fork-275+). */
+	job?: string;
 }
 
 export type ContentPart =
@@ -374,6 +411,16 @@ export interface PermissionSetModeRequest {
 /** Sets or clears a session's large-model override; null = inherit. */
 export interface SessionModelRequest {
 	model: SelectedModel | null;
+}
+
+/**
+ * Body for `POST /workspaces/{id}/agent/sessions/{sid}/model`
+ * (v0.104-fork-275+) — an ephemeral in-memory pin that outranks the
+ * persisted override for the life of the server process and writes no
+ * durable state. Applies to the next run in the session.
+ */
+export interface AgentSetSessionModelRequest {
+	model: SelectedModel;
 }
 
 export type QuestionType = "yes_no" | "single_choice" | "multi_choice" | "free_text";

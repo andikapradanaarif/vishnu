@@ -27,6 +27,12 @@ export const v1WorkspaceAgentSessionSummarize =
 export const v1WorkspaceAgentSessionShell = "/workspaces/{id}/agent/sessions/{session_id}/shell";
 export const v1WorkspaceAgentSessionPromptsClear =
 	"/workspaces/{id}/agent/sessions/{session_id}/prompts/clear";
+export const v1WorkspaceAgentSessionById = "/workspaces/{id}/agent/sessions/{session_id}";
+export const v1WorkspaceAgentSessionModel = "/workspaces/{id}/agent/sessions/{session_id}/model";
+export const v1WorkspaceAgentSessionJobsRunning =
+	"/workspaces/{id}/agent/sessions/{session_id}/jobs/running";
+export const v1WorkspaceLsps = "/workspaces/{id}/lsps";
+export const v1WorkspaceLspDiagnosticCounts = "/workspaces/{id}/lsps/{lsp}/diagnostic-counts";
 export const v1WorkspaceProjectNeedsInit = "/workspaces/{id}/project/needs-init";
 export const v1WorkspaceProjectInit = "/workspaces/{id}/project/init";
 export const v1WorkspaceProjectInitPrompt = "/workspaces/{id}/project/init-prompt";

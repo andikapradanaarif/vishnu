@@ -13,3 +13,4 @@ export * from "./questions/index";
 export * from "./skills/index";
 export * from "./events/index";
 export * from "./server/index";
+export * from "./lsp/index";
