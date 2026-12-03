@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - run: bun install --frozen-lockfile
+      - name: Format
+        run: bun run format:check
+      - name: Syncpack
+        run: bunx syncpack lint
+      - name: Dependency audit
+        run: bun audit --production
+      - name: Contract lint + test
+        run: cd contract && bun run lint && bun test
+      - name: Shared-ui lint + test
+        run: cd shared-ui && bun run lint && bun test
+      - name: Web lint + test
+        run: cd web && bun run lint && bun test
+      - name: Production build
+        run: bun run build
+
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: vishnu
+          POSTGRES_PASSWORD: vishnu
+          POSTGRES_DB: vishnu
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vishnu"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+      - name: Vet
+        run: cd api && go vet ./...
+      - name: Tests (unit + repository integration)
+        run: cd api && go test ./...
+        env:
+          # The service container is ephemeral per job — repository tests
+          # wipe and re-migrate the schema, so never point this at a real
+          # database.
+          VISHNU_TEST_DB_DSN: "host=127.0.0.1 port=5432 user=vishnu password=vishnu dbname=vishnu sslmode=disable"
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          working-directory: api
+      - name: govulncheck
+        run: |
+          cd api
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+      - name: Build
+        run: cd api && make build
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose configs
+        run: |
+          cd api/deploy
+          cp .env.example .env
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.prod.yml config --quiet
