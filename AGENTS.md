@@ -80,13 +80,15 @@ models are auto-selected).
 
 ## Auth
 
-Sign-in is an email address plus a one-time code — no passwords to store
+Sign-in is an email address plus an 8-digit one-time code — no passwords to store
 or reset. `POST /api/auth/request-otp` answers 200 for known and unknown
 addresses alike, so it cannot be used to enumerate who is allowed in;
 fixed-window IP/global throttles silently skip excess delivery attempts.
 The code is emailed asynchronously via Brevo so response timing cannot
-enumerate registered addresses; it expires in 10 minutes, tolerates 5 wrong
-attempts, and is single-use. `POST /api/auth/verify` sets `vishnu_session`
+enumerate registered addresses; it expires in 10 minutes, tolerates 5 wrong attempts,
+and is single-use. Reissuing a code invalidates all earlier pending
+codes for the address, and verify is fixed-window throttled per email
+and per IP. `POST /api/auth/verify` sets `vishnu_session`
 (HttpOnly, `SameSite=Lax`, `Secure` over https), `POST /api/auth/logout`
 revokes it, `GET /api/auth/me` returns the user. The middleware gates
 `/api/*` except `/api/auth/*` and every `/p/*` path; the SPA shell stays

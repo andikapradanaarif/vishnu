@@ -75,6 +75,14 @@ func (r *otpRepository) Consume(ctx context.Context, id string, at time.Time) er
 	return nil
 }
 
+// ConsumePending invalidates every still-pending code for the address. It is
+// not an error for none to exist — the common case is a first-ever sign-in.
+func (r *otpRepository) ConsumePending(ctx context.Context, email string, at time.Time) error {
+	return r.db.WithContext(ctx).Model(&domain.OTPCode{}).
+		Where("email = ? AND consumed_at IS NULL", normalizeEmail(email)).
+		UpdateColumn("consumed_at", at).Error
+}
+
 // DeleteExpired retains only codes that can still be verified. Consumed or
 // exhausted rows are kept until their original expiry so Verify can report a
 // useful error during the code's nominal lifetime.

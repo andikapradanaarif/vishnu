@@ -13,7 +13,7 @@ import { ApiError } from "@vishnu/api-contract/client";
 import { useRequestOtp, useVerify } from "@/hooks/queries";
 import { errorLabel } from "@/utils/errors";
 
-const CODE_LENGTH = 6;
+const CODE_LENGTH = 8;
 const RESEND_SECONDS = 60;
 
 type Phase = "email" | "code";
@@ -87,7 +87,7 @@ export function LoginScreen({ onSuccess }: { onSuccess?: () => void }) {
 		event.preventDefault();
 		const code = digits.join("");
 		if (code.length !== CODE_LENGTH) {
-			setCodeError("Enter all six digits.");
+			setCodeError("Enter all eight digits.");
 			return;
 		}
 		setCodeError(undefined);
@@ -105,7 +105,9 @@ export function LoginScreen({ onSuccess }: { onSuccess?: () => void }) {
 							setCodeError("Code expired — request a new one below.");
 							break;
 						case "too_many_attempts":
-							setCodeError("Too many attempts — request a new code.");
+							setCodeError(
+								"Too many attempts — wait a few minutes, then try again or request a new code.",
+							);
 							break;
 						case "invalid_email":
 							setPhase("email");
@@ -165,7 +167,7 @@ export function LoginScreen({ onSuccess }: { onSuccess?: () => void }) {
 					<p className="mt-3 text-sm text-on-surface-muted">
 						{phase === "email"
 							? "Sign in with a one-time code sent to your email."
-							: "Enter the 6-digit code sent to your inbox."}
+							: "Enter the 8-digit code sent to your inbox."}
 					</p>
 				</div>
 

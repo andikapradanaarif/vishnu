@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -21,16 +22,20 @@ type AuthService interface {
 }
 
 type AuthHandler struct {
-	auth             AuthService
-	otpIPLimiter     *fixedWindowLimiter
-	otpGlobalLimiter *fixedWindowLimiter
+	auth              AuthService
+	otpIPLimiter      *fixedWindowLimiter
+	otpGlobalLimiter  *fixedWindowLimiter
+	verifyIPLimiter   *fixedWindowLimiter
+	verifyMailLimiter *fixedWindowLimiter
 }
 
 func NewAuthHandler(auth AuthService) *AuthHandler {
 	return &AuthHandler{
-		auth:             auth,
-		otpIPLimiter:     newFixedWindowLimiter(otpRequestsPerIP, otpRateWindow),
-		otpGlobalLimiter: newFixedWindowLimiter(otpRequestsGlobal, otpRateWindow),
+		auth:              auth,
+		otpIPLimiter:      newFixedWindowLimiter(otpRequestsPerIP, otpRateWindow),
+		otpGlobalLimiter:  newFixedWindowLimiter(otpRequestsGlobal, otpRateWindow),
+		verifyIPLimiter:   newFixedWindowLimiter(verifyAttemptsPerIP, verifyRateWindow),
+		verifyMailLimiter: newFixedWindowLimiter(verifyAttemptsPerEmail, verifyRateWindow),
 	}
 }
 
@@ -38,6 +43,17 @@ const (
 	otpRateWindow     = time.Minute
 	otpRequestsPerIP  = 10
 	otpRequestsGlobal = 60
+
+	// Verify throttling caps sustained online guessing, not just per-code
+	// attempts: without it every reissued code hands an attacker five fresh
+	// tries. The per-email budget is the real defense — an attacker cannot
+	// dodge it by rotating source IPs — while the per-IP budget only makes
+	// distributed guessing noisier. Both are generous for a human who
+	// occasionally mistypes; being locked out means waiting out a ten
+	// minute window.
+	verifyRateWindow       = 10 * time.Minute
+	verifyAttemptsPerEmail = 15
+	verifyAttemptsPerIP    = 60
 )
 
 func (h *AuthHandler) Register(app *fiber.App) {
@@ -91,6 +107,15 @@ func (h *AuthHandler) Verify(c fiber.Ctx) error {
 	var req verifyRequest
 	if err := c.Bind().Body(&req); err != nil {
 		return errorJSON(c, fiber.StatusBadRequest, "invalid_request", "malformed request body")
+	}
+
+	// Throttle before the usecase runs so unknown addresses burn budget
+	// exactly like registered ones — the 429 must not become a membership
+	// oracle. The email key is lowercased and trimmed so casing games
+	// cannot dodge the per-address budget.
+	emailKey := strings.ToLower(strings.TrimSpace(req.Email))
+	if !h.verifyIPLimiter.allow(c.IP()) || !h.verifyMailLimiter.allow(emailKey) {
+		return errorJSON(c, fiber.StatusTooManyRequests, "too_many_attempts", "too many attempts — wait a few minutes and try again")
 	}
 
 	token, user, err := h.auth.Verify(c.RequestCtx(), req.Email, req.Code)

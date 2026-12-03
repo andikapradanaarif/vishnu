@@ -21,6 +21,7 @@ type fakeAuth struct {
 	token        string
 	user         *domain.User
 	verifyErr    error
+	verifyCount  int
 	logoutErr    error
 	meUser       *domain.User
 	meErr        error
@@ -32,6 +33,7 @@ func (f *fakeAuth) RequestOTP(context.Context, string) error {
 }
 
 func (f *fakeAuth) Verify(context.Context, string, string) (string, *domain.User, error) {
+	f.verifyCount++
 	return f.token, f.user, f.verifyErr
 }
 
@@ -107,6 +109,83 @@ func TestRequestOTPRateLimitSkipsDeliverySilently(t *testing.T) {
 	}
 	if auth.requestCount != 2 {
 		t.Fatalf("auth usecase got %d requests, want only the first two through the limiter", auth.requestCount)
+	}
+}
+
+func TestVerifyRateLimitCapsGuessesPerEmail(t *testing.T) {
+	auth := &fakeAuth{verifyErr: errs.ErrOTPInvalid}
+	handler := NewAuthHandler(auth)
+	handler.verifyMailLimiter = newFixedWindowLimiter(3, time.Minute)
+	handler.verifyIPLimiter = newFixedWindowLimiter(100, time.Minute)
+	app := fiber.New()
+	handler.Register(app)
+
+	// Casing and whitespace games must share one budget: the limiter keys
+	// on the normalized spelling, just like the account lookup does.
+	bodies := []string{
+		`{"email":"owner@example.com","code":"00000000"}`,
+		`{"email":"Owner@Example.com","code":"00000000"}`,
+		`{"email":" owner@example.com ","code":"00000000"}`,
+	}
+	for _, body := range bodies {
+		resp, _ := post(t, app, "/api/auth/verify", body)
+		if resp.StatusCode != fiber.StatusUnauthorized {
+			t.Fatalf("got %d, want 401 inside the budget", resp.StatusCode)
+		}
+	}
+
+	resp, body := post(t, app, "/api/auth/verify", `{"email":"owner@example.com","code":"00000000"}`)
+	if resp.StatusCode != fiber.StatusTooManyRequests || !strings.Contains(body, "too_many_attempts") {
+		t.Fatalf("got %d %s, want 429 too_many_attempts", resp.StatusCode, body)
+	}
+	if auth.verifyCount != 3 {
+		t.Fatalf("the usecase saw %d attempts, want only the first three through the limiter", auth.verifyCount)
+	}
+}
+
+func TestVerifyRateLimitAppliesToUnknownAddressesToo(t *testing.T) {
+	// Throttling happens before the membership check, so probing whether an
+	// address exists burns the same budget — the 429 cannot become an oracle.
+	auth := &fakeAuth{verifyErr: errs.ErrOTPInvalid}
+	handler := NewAuthHandler(auth)
+	handler.verifyMailLimiter = newFixedWindowLimiter(1, time.Minute)
+	handler.verifyIPLimiter = newFixedWindowLimiter(100, time.Minute)
+	app := fiber.New()
+	handler.Register(app)
+
+	if resp, _ := post(t, app, "/api/auth/verify", `{"email":"stranger@example.com","code":"00000000"}`); resp.StatusCode != fiber.StatusUnauthorized {
+		t.Fatalf("got %d, want 401 for the first attempt", resp.StatusCode)
+	}
+	resp, body := post(t, app, "/api/auth/verify", `{"email":"stranger@example.com","code":"00000000"}`)
+	if resp.StatusCode != fiber.StatusTooManyRequests || !strings.Contains(body, "too_many_attempts") {
+		t.Fatalf("got %d %s, want 429 too_many_attempts", resp.StatusCode, body)
+	}
+	if auth.verifyCount != 1 {
+		t.Fatalf("the usecase saw %d attempts, want 1", auth.verifyCount)
+	}
+}
+
+func TestVerifyRateLimitCapsGuessesPerIP(t *testing.T) {
+	auth := &fakeAuth{verifyErr: errs.ErrOTPInvalid}
+	handler := NewAuthHandler(auth)
+	handler.verifyMailLimiter = newFixedWindowLimiter(100, time.Minute)
+	handler.verifyIPLimiter = newFixedWindowLimiter(2, time.Minute)
+	app := fiber.New()
+	handler.Register(app)
+
+	// Spreading guesses across victim addresses must not dodge the per-IP budget.
+	for i, email := range []string{"a@example.com", "b@example.com", "c@example.com"} {
+		resp, _ := post(t, app, "/api/auth/verify", `{"email":"`+email+`","code":"00000000"}`)
+		want := fiber.StatusUnauthorized
+		if i == 2 {
+			want = fiber.StatusTooManyRequests
+		}
+		if resp.StatusCode != want {
+			t.Fatalf("attempt %d: got %d, want %d", i+1, resp.StatusCode, want)
+		}
+	}
+	if auth.verifyCount != 2 {
+		t.Fatalf("the usecase saw %d attempts, want 2", auth.verifyCount)
 	}
 }
 

@@ -150,6 +150,40 @@ func TestOTPRepositoryFlow(t *testing.T) {
 	}
 }
 
+func TestOTPRepositoryConsumePendingInvalidatesOnlyPendingCodes(t *testing.T) {
+	repositories := repository.NewRepositories(authDB(t))
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	first := &domain.OTPCode{Email: "owner@example.com", CodeHash: "hash-1", ExpiresAt: now.Add(10 * time.Minute)}
+	if err := repositories.OTP.Create(ctx, first); err != nil {
+		t.Fatalf("create first: %v", err)
+	}
+	second := &domain.OTPCode{Email: "owner@example.com", CodeHash: "hash-2", ExpiresAt: now.Add(10 * time.Minute)}
+	if err := repositories.OTP.Create(ctx, second); err != nil {
+		t.Fatalf("create second: %v", err)
+	}
+	other := &domain.OTPCode{Email: "other@example.com", CodeHash: "hash-3", ExpiresAt: now.Add(10 * time.Minute)}
+	if err := repositories.OTP.Create(ctx, other); err != nil {
+		t.Fatalf("create other: %v", err)
+	}
+
+	if err := repositories.OTP.ConsumePending(ctx, "Owner@Example.com", now); err != nil {
+		t.Fatalf("consume pending: %v", err)
+	}
+	if _, err := repositories.OTP.LatestPending(ctx, "owner@example.com"); !errors.Is(err, errs.ErrOTPNotFound) {
+		t.Fatalf("expected no pending code after consume pending, got %v", err)
+	}
+	if _, err := repositories.OTP.LatestPending(ctx, "other@example.com"); err != nil {
+		t.Fatalf("another address must keep its pending code: %v", err)
+	}
+
+	// A no-op invalidation is not an error: the common case is a first-ever sign-in.
+	if err := repositories.OTP.ConsumePending(ctx, "owner@example.com", now); err != nil {
+		t.Fatalf("consume pending with nothing pending: %v", err)
+	}
+}
+
 func TestSessionRepositoryCreateLookupAndSlide(t *testing.T) {
 	repositories := repository.NewRepositories(authDB(t))
 	ctx := context.Background()

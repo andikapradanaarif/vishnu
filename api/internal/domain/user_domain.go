@@ -68,6 +68,9 @@ type OTPRepository interface {
 	CountSince(ctx context.Context, email string, since time.Time) (int, error)
 	IncrementAttempts(ctx context.Context, id string) error
 	Consume(ctx context.Context, id string, at time.Time) error
+	// ConsumePending invalidates every still-pending code for the address,
+	// so a freshly issued code supersedes all earlier ones.
+	ConsumePending(ctx context.Context, email string, at time.Time) error
 	DeleteExpired(ctx context.Context, now time.Time) error
 }
 

@@ -147,6 +147,16 @@ func (u *AuthUsecase) RequestOTP(ctx context.Context, rawEmail string) error {
 		return err
 	}
 
+	// A fresh code supersedes every earlier one: without this, each reissue
+	// hands an attacker a fresh batch of guesses against a code they may
+	// still be working on, and the victim cannot tell which of several
+	// outstanding emails is the live one. If the create below fails the
+	// victim can simply request again — the resend window only counts
+	// successfully created rows.
+	if err := u.otps.ConsumePending(ctx, email, u.now()); err != nil {
+		return err
+	}
+
 	if err := u.otps.Create(ctx, &domain.OTPCode{
 		Email:     email,
 		CodeHash:  hashToken(code),
@@ -315,18 +325,28 @@ func normalizeEmail(raw string) (string, error) {
 	if email == "" {
 		return "", errs.ErrInvalidEmail
 	}
-	if _, err := mail.ParseAddress(email); err != nil {
+	// ParseAddress alone is too lenient for an allowlist key: it accepts
+	// display-name and comment forms ("Name <a@b>", "a@b (x)"). Those are
+	// not deliverable bare mailboxes, and their raw spelling would be stored
+	// as the user's identity. Requiring a round-trip keeps only bare
+	// addresses.
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email {
 		return "", errs.ErrInvalidEmail
 	}
 	return email, nil
 }
 
 func generateCode() (string, error) {
-	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	// Eight digits, not the more common six: the resend window already
+	// caps online guessing at a handful of attempts per minute, and the
+	// extra two digits push a sustained brute-force run from months into
+	// centuries at negligible cost to the person typing the code.
+	n, err := rand.Int(rand.Reader, big.NewInt(100000000))
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%06d", n.Int64()), nil
+	return fmt.Sprintf("%08d", n.Int64()), nil
 }
 
 func newToken() (string, error) {

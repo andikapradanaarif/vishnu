@@ -160,6 +160,16 @@ func (f *fakeOTPs) Consume(_ context.Context, id string, at time.Time) error {
 	return nil
 }
 
+func (f *fakeOTPs) ConsumePending(_ context.Context, email string, at time.Time) error {
+	for _, code := range f.codes {
+		if code.Email == email && code.ConsumedAt == nil {
+			consumed := at
+			code.ConsumedAt = &consumed
+		}
+	}
+	return nil
+}
+
 func (f *fakeOTPs) DeleteExpired(_ context.Context, now time.Time) error {
 	kept := f.codes[:0]
 	for _, code := range f.codes {
@@ -383,6 +393,60 @@ func TestRequestOTPRejectsMalformedAddresses(t *testing.T) {
 		if err := fixture.usecase.RequestOTP(context.Background(), address); !errors.Is(err, errs.ErrInvalidEmail) {
 			t.Fatalf("expected %q to be rejected, got %v", address, err)
 		}
+	}
+}
+
+func TestRequestOTPRejectsNonBareAddresses(t *testing.T) {
+	fixture := newAuthFixture(t)
+
+	// net/mail parses all of these successfully, but none of them is a
+	// deliverable bare mailbox — accepting them would store an undeliverable
+	// spelling as the user's identity.
+	for _, address := range []string{
+		"Name <owner@example.com>",
+		"owner@example.com (comment)",
+		"<owner@example.com>",
+	} {
+		if err := fixture.usecase.RequestOTP(context.Background(), address); !errors.Is(err, errs.ErrInvalidEmail) {
+			t.Fatalf("expected %q to be rejected, got %v", address, err)
+		}
+	}
+}
+
+func TestRequestOTPSupersedesEarlierCodes(t *testing.T) {
+	fixture := newAuthFixture(t)
+	fixture.users.add("owner@example.com")
+
+	codes := []string{"11111111", "22222222"}
+	issued := 0
+	fixture.usecase.code = func() (string, error) {
+		code := codes[issued%len(codes)]
+		issued++
+		return code, nil
+	}
+
+	if err := fixture.usecase.RequestOTP(context.Background(), "owner@example.com"); err != nil {
+		t.Fatalf("first request: %v", err)
+	}
+	fixture.now = fixture.now.Add(2 * time.Minute)
+	if err := fixture.usecase.RequestOTP(context.Background(), "owner@example.com"); err != nil {
+		t.Fatalf("second request: %v", err)
+	}
+	if len(fixture.otps.codes) != 2 {
+		t.Fatalf("expected two code rows, got %d", len(fixture.otps.codes))
+	}
+	if fixture.otps.codes[0].ConsumedAt == nil {
+		t.Fatal("the superseded code was not invalidated")
+	}
+	if fixture.otps.codes[1].ConsumedAt != nil {
+		t.Fatal("the fresh code must stay pending")
+	}
+
+	if _, _, err := fixture.usecase.Verify(context.Background(), "owner@example.com", "11111111"); !errors.Is(err, errs.ErrOTPInvalid) {
+		t.Fatalf("the superseded code must not verify, got %v", err)
+	}
+	if _, _, err := fixture.usecase.Verify(context.Background(), "owner@example.com", "22222222"); err != nil {
+		t.Fatalf("the fresh code must verify: %v", err)
 	}
 }
 
@@ -678,6 +742,23 @@ func TestCreateUserValidatesEmailAndRole(t *testing.T) {
 	created, err := fixture.usecase.CreateUser(context.Background(), admin, "second@example.com", "", "admin")
 	if err != nil || created.Role != domain.UserRoleAdmin {
 		t.Fatalf("explicit admin role not honoured: %+v (%v)", created, err)
+	}
+}
+
+func TestGenerateCodeProducesEightDigits(t *testing.T) {
+	for range 100 {
+		code, err := generateCode()
+		if err != nil {
+			t.Fatalf("generate code: %v", err)
+		}
+		if len(code) != 8 {
+			t.Fatalf("got %q, want eight digits", code)
+		}
+		for _, digit := range code {
+			if digit < '0' || digit > '9' {
+				t.Fatalf("got non-digit character in %q", code)
+			}
+		}
 	}
 }
 

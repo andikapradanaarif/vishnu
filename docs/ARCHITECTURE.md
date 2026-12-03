@@ -49,8 +49,8 @@ wire shapes. Wiring lives in `cmd/server/main.go`.
 | Route | Handler | Notes |
 | --- | --- | --- |
 | `GET /healthz` | inline | liveness — used by compose healthchecks and `deploy.sh` |
-| `POST /api/auth/request-otp` | `auth_handler` | always 200 — no email enumeration; fixed-window abuse limits (10/min/IP, 60/min/global) silently skip delivery; delivery is asynchronous to avoid a membership timing oracle; mails a 10-min, 5-try, single-use code via Brevo (logs it when unconfigured in development; production refuses to boot without Brevo) |
-| `POST /api/auth/verify` | `auth_handler` | sets `vishnu_session` cookie (HttpOnly, SameSite=Lax, Secure when the trusted proxy scheme is https); the cookie is re-issued whenever the server-side sliding session renews |
+| `POST /api/auth/request-otp` | `auth_handler` | always 200 — no email enumeration; fixed-window abuse limits (10/min/IP, 60/min/global) silently skip delivery; delivery is asynchronous to avoid a membership timing oracle; mails a 10-min, 5-try, single-use 8-digit code via Brevo and invalidates every earlier pending code for the address, so a reissue supersedes rather than resets the attempt budget (logs it when unconfigured in development; production refuses to boot without Brevo) |
+| `POST /api/auth/verify` | `auth_handler` | fixed-window throttled (15/10min per email, 60/10min per IP — unknown addresses burn the same budget so the 429 is no membership oracle); sets `vishnu_session` cookie (HttpOnly, SameSite=Lax, Secure when the trusted proxy scheme is https); the cookie is re-issued whenever the server-side sliding session renews |
 | `POST /api/auth/logout` | `auth_handler` | revokes the session row |
 | `GET /api/auth/me` | `auth_handler` | current user |
 | `GET /api/projects` | `project_handler` | registry list |
@@ -146,10 +146,13 @@ that spawned it.
 
 - Users are an allowlist (`VISHNU_BOOTSTRAP_EMAIL` upserts the first
   admin at boot; `POST /api/users` adds more).
-- OTP codes: 10-minute expiry, 5 wrong attempts max, single-use, mailed
-  through Brevo. In development an unconfigured mailer falls back to
-  logging the code; in production the API refuses to boot instead of
-  writing sign-in secrets to operational logs.
+- OTP codes: 8 digits, 10-minute expiry, 5 wrong attempts max,
+  single-use, mailed through Brevo. Requesting a replacement invalidates
+  every earlier pending code for the address, and the verify endpoint is
+  fixed-window throttled per email and per IP, so the guess budget does
+  not reset with each reissued code. In development an unconfigured
+  mailer falls back to logging the code; in production the API refuses
+  to boot instead of writing sign-in secrets to operational logs.
 - Auth sessions: stored hashed, sliding TTL (`VISHNU_SESSION_TTL`,
   720h default), revoked = row deleted.
 
